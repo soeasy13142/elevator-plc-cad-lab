@@ -1,5 +1,10 @@
 # elevator-plc-cad-lab
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Stage: Phase 0 Pending](https://img.shields.io/badge/Stage-Phase%200%20Pending-orange.svg)](./docs/eval/README.md)
+[![Domain: PLC × SolidWorks](https://img.shields.io/badge/Domain-PLC%20%C3%97%20SolidWorks-0A66C2.svg)](#核心架构契约驱动contract-first)
+[![Workflow: AI Agent + MCP](https://img.shields.io/badge/Workflow-AI%20Agent%20%2B%20MCP-6E40C9.svg)](./AGENTS.md)
+
 > **AI Agent + MCP 跨界驱动机电一体化（PLC × SolidWorks）的五层电梯工程实验与可行性评估**
 
 本项目探索一个真实的工业自动化与机械工程跨界命题：**能否让 AI Agent 借助 MCP 工具链，围绕同一套机电契约，协同完成五层电梯的 PLC 控制程序开发、SolidWorks 1:1 机构三维装配建模，并打通软件在环（SIL）联合仿真？**
@@ -50,10 +55,14 @@ flowchart TD
 elevator-plc-cad-lab/
 ├── README.md                  # 项目总览与路线图
 ├── LICENSE                    # MIT 许可证
+├── CHANGELOG.md               # 版本与里程碑变更记录
+├── CONTRIBUTING.md            # 贡献与协作指南
 ├── AGENTS.md                  # 多 Agent 唯一通用规范真源（契约规则、阶段门控、MCP 安全）
 ├── CLAUDE.md                  # Claude Code 桥接入口（@AGENTS.md）
 ├── GIT.md                     # 细粒度原子提交规范与二进制资产入库规则
+├── .gitattributes             # LF 换行统一与 CAD/PLC 二进制防转换保护
 ├── .mcp.json.example          # 外部 MCP Server 接入模板（本仓库不 vendoring 任何 MCP）
+├── .github/                   # Issue 表单与 PR 模板
 ├── specs/                     # 机电共享契约（Phase 1 冻结）
 │   └── README.md
 └── docs/
