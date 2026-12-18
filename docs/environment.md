@@ -1,0 +1,37 @@
+# 运行环境与外部 MCP 工具链边界
+
+本仓库为**纯项目仓库**，不包含任何外部 MCP Server 的源码、虚拟环境或二进制发行包。本文件说明运行与复现本项目所需的本机桌面环境、MCP 接入方式以及外部参考工程边界。
+
+## 1. 桌面软件前置条件（Windows x64）
+
+本项目涉及工业级桌面软件的本地 COM / Openness / 仿真交互，运行环境要求：
+
+- **操作系统**：Windows 10 / 11 x64，桌面保持解锁且前台无阻塞性模态弹窗。
+- **CAD 侧（必选）**：SolidWorks（含基础装配体与 Motion 运动算例能力；L3 阶段可选 SolidWorks Simulation）。
+- **PLC 侧（Phase 0 评估后二选一作为主平台）**：
+  - **候选 A（三菱）**：GX Works2 + GX Simulator2（L2 联动评估可能涉及 MX Component / SLMP 等外部仿真通信组件）。
+  - **候选 B（西门子）**：TIA Portal + TIA Openness + PLCSIM / PLCSIM Advanced（L2 联动评估可能涉及 PLCSIM Advanced API / OPC UA / NetToPLCsim）。
+- **桥接与工具脚本**：Python 3.10+（用于参数化坐标生成、SolidWorks COM 脚本、PLC↔3D 联调桥接与校验工具）。
+
+## 2. 外部 MCP Server 接入
+
+参考根目录 [`.mcp.json.example`](../.mcp.json.example)，将占位符替换为本机绝对路径后，在对应 Agent 客户端中注册为 `stdio` Server：
+
+| MCP 名称 | 职责范围 | 已知注意事项（来自前期预研） |
+| --- | --- | --- |
+| `solidworks` | SolidWorks 零件/装配体、草图、特征、COM Python 执行与 Simulation 接口 | 上游依赖安装需锁定 `"mcp<2"` 并避免直接安装不存在的 `asyncio-compat`；复杂轮廓优先采用参数化脚本 + `execute_python` 批量建图，且注意模态弹窗阻塞 COM。 |
+| `gxworks-agent` | GX Works2 离线 `.gxw`/CSV 读写、指令 RAG、ST/LD/FBD/SFC 生成与 Simulator2 只读观察 | 前期实测表明部分原生后台编译/激活链路在共存环境下存在局限，且 Simulator2 仅提供只读观察，L2 实时双向交互需在 Phase 0 专项评估。 |
+| `tia-portal` | TIA Portal 工程读写、PLC/HMI/网络/库管理与编译检查 | 需在 Phase 0 实测本机 TIA Openness 权限、块生成完整度、编译速度以及与 PLCSIM 运行态通信的衔接方式。 |
+
+各 AI 客户端常见配置位置：
+
+- **Antigravity**：全局 `~/.gemini/config/mcp_config.json`（原生读取根目录 `AGENTS.md`）。
+- **Claude Code**：全局 `~/.claude.json`，或将 `.mcp.json.example` 复制为仓库根目录 `.mcp.json`（已被 `.gitignore` 忽略；通过 `CLAUDE.md` 自动加载 `@AGENTS.md`）。
+- **Codex / Cursor / 其他 MCP 客户端**：按 `.mcp.json.example` 注册对应 `stdio` 服务并加载 `AGENTS.md`。
+
+## 3. 外部参考基线与只读边界
+
+本项目继承自前期两个独立预研仓库的工程经验，但与之保持**严格仓库隔离**：
+
+- **PLC 行为参考基线（只读）**：前期三菱预研仓库中的 Q06UDEH 五层全集选电梯工程（`FiveFloorElevator_Q06UDEH.gxw` 及其 GX Simulator2 调试报告、Runbook）。本仓库仅将其控制逻辑、用例设计与排错经验作为参考，**绝不反向修改原参考仓库中的任何文件**；如需复用或移植，均在本仓库内独立新建或按契约重制。
+- **SolidWorks 建模经验参考（只读）**：前期 SolidWorks 预研仓库沉淀的 COM 避坑与参数化建模实践。本仓库面向 1:1 机构装配体与运动仿真，待 Phase 0 验证后在本仓库按需沉淀专属技能，不直接耦合旧的 3D 打印规则。
