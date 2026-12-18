@@ -1,0 +1,33 @@
+name: "评估建议 / 新功能讨论"
+description: "提出 Phase 0-3 评估项、跨平台兼容实测或新功能建议"
+title: "[Proposal]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: phase
+    attributes:
+      label: "关联阶段"
+      options:
+        - "Phase 0（平台与仿真可行性评估）"
+        - "Phase 1（L1 契约 / PLC / SolidWorks 装配）"
+        - "Phase 2（L2 联合仿真 / 安全逻辑补齐）"
+        - "Phase 3（L3 FEA / 3D 打印未来规划）"
+        - "仓库规范与多 Agent 协作"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "背景与痛点"
+      description: "为什么要做这项评估或改动？"
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "建议方案与验收标准"
+      description: "描述具体思路、预期验证方式或实测判据。"
+    validations:
+      required: true

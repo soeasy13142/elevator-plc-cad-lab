@@ -1,0 +1,45 @@
+name: "问题反馈 / 复现故障"
+description: "反馈 PLC 逻辑、SolidWorks 模型/COM 脚本、联调桥接或文档中的问题"
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: domain
+    attributes:
+      label: "涉及领域"
+      options:
+        - "specs/ 机电契约"
+        - "PLC 控制与仿真（GX Works2 / TIA Portal）"
+        - "SolidWorks 建模 / Motion / COM"
+        - "L2 联调桥接与 3D 视图"
+        - "文档与环境配置"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: "问题描述"
+      description: "清晰描述观察到的异常现象与预期行为。"
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: "本机软件与 MCP 环境"
+      placeholder: |
+        - OS: Windows 11 x64
+        - SolidWorks 版本:
+        - PLC IDE / 仿真器版本:
+        - AI 客户端与 MCP 版本:
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: "复现步骤与实测日志"
+      description: "请附上复现步骤、报错输出或关键观测数据（切勿包含敏感凭据或本机私密信息）。"
+    validations:
+      required: false
