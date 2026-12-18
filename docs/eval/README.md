@@ -4,8 +4,9 @@
 
 ## 评估清单
 
-| 评估项 | 模板文档 | 目标问题 | 门控输出 |
+| 评估项 | 文档 | 目标问题 | 门控输出 |
 | --- | --- | --- | --- |
+| **执行总览与 Runbook** | [`phase0-execution-plan.md`](./phase0-execution-plan.md) | 本机环境基线、探针规格、目录隔离、严格串行步骤与原子提交计划 | 指导 Eval-02 → Eval-01 分步实测执行 |
 | **Eval-01：PLC 平台对比** | [`phase0-plc-platform-matrix.md`](./phase0-plc-platform-matrix.md) | GX Works2（`gxworks-agent`）与西门子博途（`tia-portal`）谁更适合作为主平台完成 L1 编译仿真与 L2 运行态读写？ | 产出 `ADR-0002`，锁定唯一主 PLC 平台与仿真读写方案 |
 | **Eval-02：SolidWorks 装配与联动评估** | [`phase0-solidworks-sim-feasibility.md`](./phase0-solidworks-sim-feasibility.md) | SolidWorks MCP + COM 能否稳定构建多部件可动装配体？COM 实时驱动帧率能否满足 L2？若不能，降级路线如何落地？ | 产出 `ADR-0003`，锁定 L1 装配策略与 L2 3D 驱动架构 |
 
