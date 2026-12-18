@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "solidworks": {
+      "command": "<PATH_TO_SOLIDWORKS_MCP>/.venv/Scripts/python.exe",
+      "args": [
+        "<PATH_TO_SOLIDWORKS_MCP>/solidworks_mcp_server.py"
+      ]
+    },
+    "gxworks-agent": {
+      "command": "<PATH_TO_GXWORKS_AGENT_MCP>/gxworks-agent-mcp.exe",
+      "args": [
+        "--local"
+      ]
+    },
+    "tia-portal": {
+      "command": "<PATH_TO_TIA_PORTAL_MCP_EXECUTABLE>",
+      "args": []
+    }
+  }
+}
