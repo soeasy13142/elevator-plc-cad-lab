@@ -43,7 +43,13 @@ description: >-
 10. **视口显示模式、相机矩阵与 Motion 页签隔离**：
     - `ModelView.DisplayMode = 5` 为带边线上色（`3` 是隐藏线移除 HLR 线框！）；
     - 调整视角可直接改写现有 `view.Orientation3.ArrayData` 与 `view.Translation3.ArrayData`（绕过 `sw.GetMathUtility` 晚绑定分派坑）；
-    - `MotionStudy.Activate` 会把 UI 切入运动算例页签并锁定 `t=0` 视口，COM 位姿步进与录屏须在模型页签下完成，`Activate` 校验放在最后执行。
+    - `MotionStudy.Activate` 会把 UI 切入运动算例页签并锁定 `t=0` 视口（此时修改距离配合 `SystemValue` + `EditRebuild3` 虽返回 `True` 但零件不动！），COM 位姿步进与录屏须在模型页签下完成；在 L2 桥接层附着已打开装配体时，**务必先通过 `ModelViewManager` 强制调用 `ActivateModelTab` 切回模型页签**：
+      ```python
+      mvm = asm.ModelViewManager
+      dispid = mvm._oleobj_.GetIDsOfNames("ActivateModelTab")
+      mvm._oleobj_.Invoke(dispid, 0, pythoncom.DISPATCH_METHOD, True)
+      ```
+    - **L2 越程故障注入保护**：当 PLC 在 `UseExternalSensor=TRUE` 下测试越程极限（如 `12200 mm` / `-200 mm`）导致对重或轿厢位置越出 `[0, 12000]` 时，COM 驱动写入 `Car_Y_Dist` / `Cwt_Y_Dist` 前必须限幅至 `[0, 12000] mm`，防止负距离触发 SolidWorks 配合方向翻转。
     - 本机 `cmotionsw.dll` 位于 `C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\cmotionsw.dll`。
 
 ## 3. 成型验收与性能门控
