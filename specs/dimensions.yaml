@@ -1,11 +1,11 @@
 # elevator-plc-cad-lab 机电共享尺寸与运动学契约（唯一真源）
-# 状态：v1.0.1 已冻结（Phase 1 L1 基线；相对 v1.0.0 零破坏性变更，仅追加可选动态钢丝绳驱动键）
+# 状态：v1.1.0 已冻结（Tier 1 + Tier 2 全量人机交互/安全机构与传感器机电对齐基线，向后兼容 v1.0.x）
 # 坐标系约定（SolidWorks 右手坐标系，Y 轴竖直向上，单位严格为 mm / s / rad）：
 #   +X : 井道向右（轿门开合方向；右侧布置对重）
 #   +Y : 竖直向上（Y = 0 严格对齐 1F 层站地坎）
 #   +Z : 朝向厅门/层站正面（候梯厅一侧）
 
-schema_version: "1.0.1"
+schema_version: "1.1.0"
 status: "frozen"
 frozen_date: "2026-12-21"
 units:
@@ -145,3 +145,68 @@ cad_mate_drivers:
   car_ropes_length_feature: "CarRope_Extrude"    # Range: 2566 .. 14566 mm (= 17048 - (Car_Y + 2480) - 2)
   cwt_ropes_component: "CwtRopes-1"
   cwt_ropes_length_feature: "CwtRope_Extrude"    # Range: 2046 .. 14046 mm (= 16648 - (Cwt_Y + 2600) - 2)
+
+# v1.1.0 机电全量对齐扩展件包络约定（人机按钮面板、井道传感器、机房电控柜、门刀门锁、限速器安全钳）
+# 所有扩展件均保持全行程零干涉，且不增加活动装配体配合（保障 EditRebuild3 <= 500 ms 门控）
+hmi_and_safety_hardware:
+  landing_operating_panels:
+    # 5 层厅外呼梯盒（LOP），装于右侧门框正面（Z>=1000，与厅门 Z<=860 留 140 mm 净距）
+    # 按键数严格匹配 PLC 边界规则：1F 单上、2F-4F 上下双键、5F 单下
+    x_range_mm: [280, 380]
+    y_local_range_mm: [1020, 1340]
+    z_range_mm: [1000, 1028]
+  fire_recall_box:
+    # 1F 红色消防迫降开关盒（带半透明保护罩），位于 1F LOP 正上方
+    floor: 1
+    x_range_mm: [280, 390]
+    y_local_range_mm: [1420, 1580]
+    z_range_mm: [1000, 1045]
+  car_operating_panel:
+    # 轿内操纵箱（COP），位于轿厢左侧内壁靠门段（X_local=-635 面向 +X，开门视角正面完整可见）
+    # 含顶部 CPI 楼层方向显屏框、超载警示红灯+蜂鸣格栅、1F-5F 选层键、开关门键、底部红蘑菇头急停
+    x_local_range_mm: [-635, -582]
+    y_local_range_mm: [840, 1920]
+    z_local_range_mm: [120, 380]
+  car_top_inspection_box:
+    # 轿顶检修操作盒（安全黄箱体 + 正常/检修旋钮 + 上/下点动键 + 急停），严守轿顶总高 <= 2480 mm
+    x_local_range_mm: [-520, -260]
+    y_local_range_mm: [2300, 2465]
+    z_local_range_mm: [150, 390]
+  pit_estop_box:
+    # 底坑急停开关盒（左前立柱内侧，Y < -490 远低于轿底与缓冲器行程）
+    x_range_mm: [-1100, -1040]
+    y_range_mm: [-650, -490]
+    z_range_mm: [780, 880]
+  shaft_sensors:
+    # 5 层平层隔磁板（固定于左导轨前侧 Z=+80..+90）与轿顶 U 型平层光电感应器（双侧各留 5 mm 间隙）
+    leveling_vane_x_mm: [-960, -885]
+    leveling_vane_z_mm: [80, 90]
+    leveling_vane_y_local_mm: [2250, 2450]
+    # 上/下越程极限限位开关（固定于左导轨后侧 Z=-210..-145，精准对应 +12150 / -150 mm）与轿厢撞弓
+    limit_switch_x_mm: [-990, -900]
+    limit_switch_z_mm: [-210, -145]
+    upper_limit_y_mm: [14550, 14700]
+    lower_limit_y_mm: [-230, -80]
+  door_coupler_and_interlock:
+    # 轿门门刀（固定于 CarDoorLeft 前面，Z=710..762）与 5 层厅门机械门锁双滚轮（HallDoorLeft 背面，Z=768..820）
+    # 两者在 Z 方向保持 6 mm 可视化耦合间隙，高速过层与平层同步开关门全程零干涉
+    vane_z_range_mm: [710, 762]
+    interlock_z_range_mm: [768, 820]
+    door_local_x_center_mm: -235
+    y_local_range_mm: [1500, 2060]
+  machine_room_plc_cabinet:
+    # 机房西门子 S7-1500 PLC 电控柜（位于机房楼板左后区，距曳引底座与过绳孔 >= 120 mm）
+    x_range_mm: [-1080, -540]
+    y_range_mm: [16400, 17900]
+    z_range_mm: [-860, -420]
+  overspeed_governor_system:
+    # 机房限速器（轮心 X=-960, Z=+340, Y=16660, Ø240）+ 底坑张紧轮（Y=-1120）+ 双股限速器绳 + 轿底两侧安全钳
+    center_x_mm: -960
+    center_z_mm: 340
+    sheave_radius_mm: 120
+    governor_axle_y_mm: 16660
+    tension_axle_y_mm: -1120
+    rope_diameter_mm: 8
+    deck_slot_x_mm: [-1010, -910]
+    deck_slot_z_mm: [180, 500]
+    safety_gear_y_local_mm: [260, 440]

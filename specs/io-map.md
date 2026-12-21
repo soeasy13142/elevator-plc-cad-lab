@@ -1,6 +1,6 @@
 # specs/io-map.md — 机电逻辑 I/O 与 S7-1500 数据契约
 
-> 状态：**v1.0.0 已冻结**（冻结日期：2026-12-21）
+> 状态：**v1.1.0 已冻结（Tier 1 + Tier 2 全量工业安全与人机交互激活基线；向后兼容 v1.0.0 全部 DB100 字节偏移）**（更新日期：2026-12-21）
 > 关联决策：[`ADR-0002`](../docs/adr/0002-plc-platform-selection.md)（主平台 `S7-1500` `CPU 1511-1 PN` + `SCL`）
 > 关联尺寸：[`dimensions.yaml`](./dimensions.yaml)
 
@@ -34,11 +34,14 @@
 | 仿真复位回 1F | `Cmd.SimReset` | `Bool` | Tier 1 | `FALSE` | 上升沿清空所有登记，复位轿厢至 `0 mm`、门闭合、状态 `IDLE` |
 | 仿真倍速系数 | `Cmd.SimTimeScale` | `Real` | Tier 1 | `1.0` | 虚拟井道速度倍率，内部限幅 `[0.5, 3.0]` |
 | 使用外部传感器 | `Cmd.UseExternalSensor` | `Bool` | Tier 2/L2 | `FALSE` | `FALSE`=内置虚拟井道；`TRUE`=接受外部注入 `SimSensor` |
-| 光幕/防夹触发 | `Cmd.DoorSafetyEdge` | `Bool` | Tier 2 预留 | `FALSE` | 关门中为 `TRUE` 立即重开门（Tier 1 保持接口，Tier 2 激活） |
-| 超载信号 | `Cmd.Overload` | `Bool` | Tier 2 预留 | `FALSE` | 平层超载保持开门并报警，禁止关门启车 |
-| 消防迫降开关 | `Cmd.FireRecall` | `Bool` | Tier 2 预留 | `FALSE` | 清除常规呼梯，直驶 1F 开门待命 |
-| 急停按钮 | `Cmd.EmergencyStop` | `Bool` | Tier 2 预留 | `FALSE` | 立即切曳引输出并抱闸进入 `FAULT_ESTOP` |
-| 检修模式开关 | `Cmd.InspectionMode` | `Bool` | Tier 2 预留 | `FALSE` | 屏蔽自动集选调度，仅响应点动检修 |
+| 光幕/防夹触发 | `Cmd.DoorSafetyEdge` | `Bool` | Tier 2 | `FALSE` | 关门中为 `TRUE` 立即重开门；开门保持期间阻止关门并重置保持计时 |
+| 超载信号 | `Cmd.Overload` | `Bool` | Tier 2 | `FALSE` | 平层超载保持开门、点亮/拉响 `AlarmBuzzer`，禁止关门与松闸启车 |
+| 消防迫降开关 | `Cmd.FireRecall` | `Bool` | Tier 2 | `FALSE` | 清除并屏蔽常规呼梯，进入 `FIRE_RECALL (95)` 直驶 1F 开门待命 |
+| 急停按钮 | `Cmd.EmergencyStop` | `Bool` | Tier 2 | `FALSE` | 立即切曳引/抱闸/门机输出并锁存 `FAULT_ESTOP (99)`，拉响 `AlarmBuzzer` |
+| 检修模式开关 | `Cmd.InspectionMode` | `Bool` | Tier 2 | `FALSE` | 屏蔽自动集选并清空呼梯，进入 `INSPECTION (90)`，仅响应低速点动 |
+| 检修点动上行 | `Cmd.InspectionUp` | `Bool` | Tier 2 | `FALSE` | `InspectionMode=TRUE` 且门全闭时按住低速（`200 mm/s`）上行，与下点动互斥（占用原 `12.6` 对齐空位） |
+| 检修点动下行 | `Cmd.InspectionDown` | `Bool` | Tier 2 | `FALSE` | `InspectionMode=TRUE` 且门全闭时按住低速（`200 mm/s`）下行，与上点动互斥（占用原 `12.7` 对齐空位） |
+| 故障人工复位 | `Cmd.FaultReset` | `Bool` | Tier 2 | `FALSE` | 上升沿在 `EmergencyStop`/`UpperLimit`/`LowerLimit` 均消除后退出 `FAULT_ESTOP (99)` 回 `IDLE`（占用原 `13.0` 对齐空位） |
 
 ### 2.2 `SimSensor` 区（井道与门机传感器反馈）
 
@@ -50,8 +53,8 @@
 | 平层区信号 | `SimSensor.AtLevel` | `Bool` | Tier 1 | 距任意楼层标高 `<= 10 mm` 时为 `TRUE` |
 | 门全关限位 | `SimSensor.DoorClosedLimit` | `Bool` | Tier 1 | `DoorOpen_mm <= 5.0` |
 | 门全开限位 | `SimSensor.DoorOpenedLimit` | `Bool` | Tier 1 | `DoorOpen_mm >= 445.0` |
-| 上极限保护 | `SimSensor.UpperLimit` | `Bool` | Tier 2 预留 | `CarPos_mm >= 12150.0` |
-| 下极限保护 | `SimSensor.LowerLimit` | `Bool` | Tier 2 预留 | `CarPos_mm <= -150.0` |
+| 上极限保护 | `SimSensor.UpperLimit` | `Bool` | Tier 2 | `CarPos_mm >= 12150.0`（触发立即锁存 `FAULT_ESTOP (99)`） |
+| 下极限保护 | `SimSensor.LowerLimit` | `Bool` | Tier 2 | `CarPos_mm <= -150.0`（触发立即锁存 `FAULT_ESTOP (99)`） |
 
 ### 2.3 `Actuator` 区（PLC 输出控制指令）
 
@@ -67,7 +70,7 @@
 | 轿内登记灯 1F–5F | `Actuator.CarCallLamp[1..5]` | `Array[1..5] of Bool` | Tier 1 | 反映内部锁存的轿内呼梯队列 |
 | 厅外上呼灯 1F–5F | `Actuator.HallUpLamp[1..5]` | `Array[1..5] of Bool` | Tier 1 | 反映内部锁存的厅外上呼队列 |
 | 厅外下呼灯 1F–5F | `Actuator.HallDownLamp[1..5]` | `Array[1..5] of Bool` | Tier 1 | 反映内部锁存的厅外下呼队列 |
-| 超载/故障蜂鸣器 | `Actuator.AlarmBuzzer` | `Bool` | Tier 2 预留 | 超载/急停/故障告警输出 |
+| 超载/故障蜂鸣器 | `Actuator.AlarmBuzzer` | `Bool` | Tier 2 | 平层超载或 `FAULT_ESTOP (99)` 期间置 `TRUE` 告警输出 |
 
 ### 2.4 `Telemetry` 区（供 SolidWorks 3D 驱动与监控直读）
 

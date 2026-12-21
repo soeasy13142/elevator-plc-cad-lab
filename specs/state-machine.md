@@ -1,6 +1,6 @@
 # specs/state-machine.md — 五层电梯控制状态机与验收用例基线
 
-> 状态：**v1.0.0 已冻结（Tier 1 闭环基线 + Tier 2 安全接口预留）**（冻结日期：2026-12-21）
+> 状态：**v1.1.0 已冻结（Tier 1 全集选 + Tier 2 五项工业安全与越程故障全量激活基线）**（更新日期：2026-12-21）
 > 关联契约：[`dimensions.yaml`](./dimensions.yaml)、[`io-map.md`](./io-map.md)
 
 ## 1. 主状态机定义（`Telemetry.StateCode`）
@@ -16,9 +16,9 @@ stateDiagram-v2
     DOOR_HOLD --> DOOR_CLOSING : 保持3.0s到期 或 手动关门
     DOOR_HOLD --> DOOR_HOLD : 当前层再呼 或 手动开门 (重置计时)
 
-    DOOR_CLOSING --> DOOR_OPENING : 手动开门 或 当前层同向呼梯 (Tier2: 防夹)
+    DOOR_CLOSING --> DOOR_OPENING : 手动开门 或 当前层同向呼梯 或 DoorSafetyEdge 或 Overload
     DOOR_CLOSING --> IDLE : DoorClosedLimit 且无目标
-    DOOR_CLOSING --> PREPARE_RUN : DoorClosedLimit 且有异层目标
+    DOOR_CLOSING --> PREPARE_RUN : DoorClosedLimit 且有异层目标且非超载
 
     PREPARE_RUN --> RUN_HIGH : 抱闸松闸延时(200ms)结束 且 距目标 > 400mm
     PREPARE_RUN --> RUN_LOW : 抱闸松闸延时(200ms)结束 且 距目标 <= 400mm
@@ -28,10 +28,10 @@ stateDiagram-v2
 
     LEVEL_STOP --> DOOR_OPENING : 抱闸锁止延时(200ms)结束并消号
 
-    state "Tier 2 预留态" as T2 {
-        FAULT_ESTOP
-        FIRE_RECALL
-        INSPECTION
+    state "Tier 2 激活安全态（优先级：99 > 90 > 95 > 超载 > 自动）" as T2 {
+        FAULT_ESTOP : 99 急停/越程锁存（FaultReset复位）
+        INSPECTION : 90 检修低速点动（InspectionUp/Down）
+        FIRE_RECALL : 95 消防迫降直驶1F开门待命
     }
 ```
 
@@ -47,9 +47,9 @@ stateDiagram-v2
 | `50` | `DOOR_OPENING` | Tier 1 | 仅停稳且 `AtLevel=TRUE` 时输出 `DoorOpenCmd=TRUE`，轿门与当前层厅门同步开至 `450 mm` |
 | `60` | `DOOR_HOLD` | Tier 1 | 门全开保持 `3000 ms`；期间收到 `DoorOpenBtn` 或本层呼梯则重置计时；收到 `DoorCloseBtn` 提前切入 `DOOR_CLOSING` |
 | `70` | `DOOR_CLOSING` | Tier 1 | 输出 `DoorCloseCmd=TRUE` 同步关门至 `2 mm`；期间按 `DoorOpenBtn` 立即中断并切回 `DOOR_OPENING` |
-| `90` | `INSPECTION` | Tier 2 预留 | 检修模式，屏蔽自动调度 |
-| `95` | `FIRE_RECALL` | Tier 2 预留 | 消防迫降，清常规呼梯直驶 1F 开门 |
-| `99` | `FAULT_ESTOP` | Tier 2 预留 | 急停或越程故障，立即切输出抱闸，需人工复位 |
+| `90` | `INSPECTION` | Tier 2 | 检修模式：清空并屏蔽自动呼梯；门全闭后仅响应 `InspectionUp` / `InspectionDown` 互斥低速（`200 mm/s`）点动（未全闭时允许 `DoorCloseBtn` 关门）；撤销 `InspectionMode` 后回 `IDLE` |
+| `95` | `FIRE_RECALL` | Tier 2 | 消防迫降：清空并屏蔽常规呼梯，非 1F 平层时先落闸停稳/关门后以额定速度直驶 `1F (0 mm)` 平层并开门至 `450 mm` 保持待命；撤销 `FireRecall` 后切回 `DOOR_HOLD` 或 `IDLE` |
+| `99` | `FAULT_ESTOP` | Tier 2 | 最高优先级锁存态：由 `EmergencyStop` / `UpperLimit` / `LowerLimit` 触发，立即切全部曳引/抱闸/门机输出、清空呼梯并置 `AlarmBuzzer=TRUE`；须全部故障源消除且收到 `FaultReset`（或 `SimReset`）上升沿后回 `IDLE` |
 
 ---
 
@@ -84,7 +84,13 @@ stateDiagram-v2
   3. **门锁互锁**：任何时刻只要 `DoorClosedLimit = FALSE`（门未全闭），禁止 `BrakeRelease` 与 `MotorUp`/`MotorDown` 输出；
   4. **运行禁开门**：任何时刻只要 `MotorUp` / `MotorDown` / `BrakeRelease` 为 `TRUE` 或 `AtLevel = FALSE`，禁止 `DoorOpenCmd` 输出；
   5. **防越界软限位**：`CarPos_mm <= 0` 禁止下行，`CarPos_mm >= 12000` 禁止上行。
-- **Tier 2 阶段对齐补齐**：门防夹光幕重开（`DoorSafetyEdge`）、超载保持报警（`Overload`）、消防迫降（`FireRecall`）、急停与检修（`EmergencyStop` / `InspectionMode`）。
+- **Tier 2 全量激活安全与优先级仲裁（v1.1.0）**：
+  1. **优先级顺序**：`SimReset` > `FAULT_ESTOP (99)`（急停/上下越程） > `INSPECTION (90)`（检修低速点动） > `FIRE_RECALL (95)`（消防迫降） > 平层 `Overload` 超载保持与蜂鸣 > `DoorSafetyEdge` 门防夹重开 > 自动全集选；
+  2. **防夹光幕/触板（`DoorSafetyEdge`）**：`DOOR_CLOSING` 中置位立即切入 `DOOR_OPENING`；`DOOR_HOLD` 中置位持续重置保持计时并屏蔽 `DoorCloseBtn`；
+  3. **超载保护（`Overload`）**：平层停稳期间（`IDLE`/`DOOR_OPENING`/`DOOR_HOLD`/`DOOR_CLOSING`/`PREPARE_RUN`）置位即点亮 `AlarmBuzzer=TRUE`，强制开门/保持开门并禁止关门与启车，撤销后自动恢复；
+  4. **消防迫降（`FireRecall`）**：行驶中触发若处于上行，先经 `200 ms` 落闸停稳再安全换向直驶 1F（绝不单扫描瞬时反转方向），到 1F 开门待命；
+  5. **急停与越程（`EmergencyStop` / `UpperLimit` / `LowerLimit`）**：无条件锁存 `StateCode=99`、立即断开全部输出并置 `AlarmBuzzer=TRUE`，故障消除后必须由 `FaultReset` 上升沿人工复位；
+  6. **检修点动（`InspectionMode` + `InspectionUp` / `InspectionDown`）**：`InspectionUp` 与 `InspectionDown` 同时按下时互斥停机，严守门锁与 `[0, 12000]` 软限位，仅输出 `SpeedLow`（`200 mm/s`）。
 
 ---
 
@@ -102,3 +108,9 @@ stateDiagram-v2
 | **TC-08：硬互锁安全断言** | 任意状态 | 门开状态强置呼梯；高速运行中强按 `DoorOpenBtn` | 门未全闭绝不松闸动车；运行中绝不开门；`MotorUp` 与 `MotorDown` 全程互斥 |
 | **TC-09：对重与曳引轮运动学一致性** | 1F → 5F 全程 | 采样 `Telemetry` | 任意时刻满足 `CwtPos_mm = 12000 - CarPos_mm`，`SheaveAngle_deg = (CarPos_mm / 300 * 180 / pi) mod 360` |
 | **TC-10：仿真复位回 1F** | 4F 运行中 | 触发 `Cmd.SimReset` | 清空所有登记灯，复位至 `1F (0 mm)`、门闭合（`2 mm`）、`IDLE` |
+| **TC-11：门防夹光幕重开与保持** | 1F `DOOR_CLOSING`（开度 `~200 mm`） | 置位 `Cmd.DoorSafetyEdge=TRUE` 后保持并按 `DoorCloseBtn`，再撤销 | 立即中断关门重开至 `450 mm`；保持期间屏蔽关门指令；撤除后自动关门回 `IDLE` |
+| **TC-12：超载保持、蜂鸣报警与禁启车** | 1F `IDLE` 或 `DOOR_HOLD` | 置位 `Cmd.Overload=TRUE` 并触发 `CarCall[4]`，待观察后再撤除 `Overload` | 强制开门/保持开门、`AlarmBuzzer=TRUE`、绝不关门与松闸；撤除后蜂鸣器熄灭、自动关门启车赴 4F |
+| **TC-13：消防迫降（上行中安全换向直驶 1F）** | 1F 赴 5F 上行至 `~4500 mm` | 置位 `Cmd.FireRecall=TRUE`（期间追加无效 `CarCall[4]`），到位后再撤除 | 清所有常规呼梯灯、切入 `StateCode=95`、平稳落闸换向下行至 `1F (0 mm)` 开门待命；撤除后自动关门回 `IDLE` |
+| **TC-14：急停锁止、报警与人工复位** | 1F 赴 5F `RUN_HIGH` | 置位 `Cmd.EmergencyStop=TRUE`，释放后再给 `Cmd.FaultReset` 上升沿 | 立即锁存 `StateCode=99`、全输出归 `FALSE`、清空呼梯、`AlarmBuzzer=TRUE`；释放急停仍锁止；`FaultReset` 后归 `IDLE` 且报警熄灭 |
+| **TC-15：上/下越程极限保护锁存急停** | 任意状态 | 置 `UseExternalSensor=TRUE` 注入 `CarPos_mm=12200`（与 `-200`），恢复后 `FaultReset` | `UpperLimit`/`LowerLimit` 立即锁存 `StateCode=99` + `AlarmBuzzer=TRUE`；恢复正常坐标并触发 `FaultReset` 后退出至 `IDLE` |
+| **TC-16：检修模式屏蔽自动与低速点动** | 1F `IDLE` 门闭 | 置 `InspectionMode=TRUE`，试发 `CarCall[5]`；点动 `InspectionUp` → 双按互斥 → `InspectionDown` → 退出 | 进入 `StateCode=90`、忽略 `CarCall[5]`；`InspectionUp` 仅以 `SpeedLow` 上移，双按停机，`InspectionDown` 慢降，退出归 `IDLE` |
