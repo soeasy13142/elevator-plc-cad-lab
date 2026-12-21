@@ -13,3 +13,6 @@
 - 补齐 GitHub 社区规范与模板（`CONTRIBUTING.md`、`.github/` Issue 与 PR 模板）。
 - 制定并完成 Phase 0 实机评估（`Eval-01`、`Eval-02` 及 SolidWorks 1:1 探针/50 步 COM 压测脚本，实测 `EditRebuild3` 达 `12.94 FPS`、TIA Portal V21.1 SCL 编译 `0 Error / 0 Warning` 闭环）。
 - 落地 [`ADR-0002`](./docs/adr/0002-plc-platform-selection.md)（主选西门子 TIA Portal V21.1 `S7-1500` + `SCL` 与 L1/L2 仿真补装衔接策略）与 [`ADR-0003`](./docs/adr/0003-solidworks-assembly-and-l2-drive.md)（SolidWorks 1:1 基准面参数化 COM 装配与 L2 纯 COM 实时驱动路线），有条件退出 Phase 0。
+- 冻结 Phase 1 五层电梯机电共享契约 `v1.0.0`（`specs/dimensions.yaml`、`specs/io-map.md`、`specs/state-machine.md`）。
+- 沉淀经 Phase 0 实测验证的领域技能（`.agents/skills/solidworks-elevator-com` 与 `.agents/skills/tia-portal-s7-1500-scl`）。
+- 补齐 Phase 1/2 工程前置准备：`requirements.txt`（锁定 Python 3.11/3.12 工具链依赖）、`.gitattributes` 增加 `*.zap21` / `*.glb` 二进制保护、`.gitignore` 排除可重建 `.glb`/`.step` 导出产物，并明确仓库外 TIA Portal 工作目录约定。
