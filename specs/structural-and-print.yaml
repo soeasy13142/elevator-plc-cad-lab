@@ -1,0 +1,177 @@
+# elevator-plc-cad-lab Phase 3 (L3) 结构力学 FEA 与缩比 3D 打印共享契约
+# 状态：v1.2.0 已冻结（向下兼容 v1.1.0 全部 dimensions.yaml / DB100 / L2 装配体契约）
+# 说明：
+#   - 所有几何包络严格派生自 specs/dimensions.yaml（唯一尺寸真源），不改动已冻结的 cad/parts/ 与 cad/assemblies/
+#   - Phase 3A（cad/fea/）与 Phase 3B（cad/print3d/）各自独立验收，均以本文件为唯一参数与门控真源
+
+schema_version: "1.2.0"
+status: "frozen"
+frozen_date: "2026-12-21"
+derived_from: "specs/dimensions.yaml (v1.1.0)"
+
+# ---------------------------------------------------------------------------
+# 1. 电梯额定载荷与力学基准（对标 GB 7588 / EN 81-20）
+# ---------------------------------------------------------------------------
+elevator_mass_and_loads:
+  standard_reference: "GB 7588 / EN 81-20"
+  # 由 dimensions.yaml 轿厢外尺寸 1350x1400 mm、壁厚 40 mm 派生：1270 x 1320 mm = 1.6764 m^2
+  car_net_floor_area_m2: 1.6764
+  rated_passengers: 10
+  rated_load_kg: 800.0                  # Q: 额定载重（1.66 < A <= 2.00 m^2 对应 800 kg）
+  car_deadweight_kg: 1000.0             # P: 轿厢及轿架自重
+  balance_factor: 0.50                  # k: 对重平衡系数
+  counterweight_mass_kg: 1400.0         # W = P + k * Q
+  traction_machine_assembly_kg: 450.0   # 主机+抱闸+Ø600曳引轮(400 kg) + Ø400导向轮(50 kg)
+  traction_motor_and_sheave_kg: 400.0
+  deflector_sheave_assembly_kg: 50.0
+  gravity_m_s2: 9.81
+  overload_test_factor: 1.25            # 125% 静载超载试验系数
+  safety_gear_impact_factor: 2.50       # 渐进式安全钳紧急制停等效冲击系数 (2.5g)
+  safety_gear_friction_coeff: 0.25      # 安全钳楔块-导轨等效摩擦系数 mu
+
+  # 派生标准力值（单位：N，所有 FEA 脚本由此直接计算并校验）
+  derived_forces_N:
+    car_full_load: 17658.0              # (P + Q) * g = 1800 * 9.81
+    car_overload_125: 19620.0           # (P + 1.25*Q) * g = 2000 * 9.81
+    cwt_static: 13734.0                 # W * g = 1400 * 9.81
+    motor_and_sheave_weight: 3924.0     # 400 * 9.81
+    deflector_weight: 490.5             # 50 * 9.81
+    # 由曳引轮(125,17050,Rp=291)至导向轮(650,16650,Rp=191)外公切绳角 theta=-46.01 deg 解析分配：
+    #   sin(|theta|)=0.7195, cos(|theta|)=0.6945（两轮间水平绳力 ±9538 N 在底座内部自平衡）
+    rope_wrap_sin_abs: 0.7195
+    rope_wrap_cos_abs: 0.6945
+    rope_wrap_horizontal_N: 9538.2      # T_cwt * cos(theta)
+    bedframe_lc1a_traction_down_N: 31463.6  # T_car_full + 0.7195*T_cwt + W_motor
+    bedframe_lc1a_deflector_down_N: 4342.9  # (1 - 0.7195)*T_cwt + W_deflector
+    bedframe_lc1b_traction_down_N: 33425.6  # T_car_125 + 0.7195*T_cwt + W_motor
+    bedframe_lc1b_deflector_down_N: 4342.9  # (1 - 0.7195)*T_cwt + W_deflector
+    car_sling_lc2a_overload_N: 19620.0      # 125% 超载悬吊静载
+    car_sling_lc2b_impact_2_5g_N: 44145.0   # 2.5 * (P + Q) * g
+    safety_gear_lc3a_per_side_vertical_N: 22072.5   # 0.5 * 44145 N（双侧对称分担）
+    safety_gear_lc3a_per_side_clamping_N: 44145.0   # Fn = Fy / (2 * mu)（单侧钳口法向撑开力）
+
+# ---------------------------------------------------------------------------
+# 2. Phase 3A SolidWorks Simulation 材料库与量化验收门控
+# ---------------------------------------------------------------------------
+fea:
+  workspace_dir: "cad/fea"
+  # 材料属性严格匹配本机 SOLIDWORKS 2026 solidworks materials.sldmat 真值
+  materials:
+    astm_a36:
+      sw_database: "solidworks materials.sldmat"
+      sw_name: "ASTM A36 Steel"
+      yield_strength_mpa: 250.0
+      tensile_strength_mpa: 400.0
+      elastic_modulus_gpa: 200.0
+      poisson_ratio: 0.26
+      density_kg_m3: 7850.0
+    alloy_steel:
+      sw_database: "solidworks materials.sldmat"
+      sw_name: "Alloy Steel"
+      yield_strength_mpa: 620.422
+      tensile_strength_mpa: 723.826
+      elastic_modulus_gpa: 210.0
+      poisson_ratio: 0.28
+      density_kg_m3: 7700.0
+
+  acceptance_gates:
+    static_and_overload_min_fos: 3.0
+    static_and_overload_deflection_ratio: 0.001   # <= L / 1000
+    impact_2_5g_min_fos: 1.5
+    mesh_convergence_max_stress_diff_pct: 5.0     # 粗/细网格（尺寸减半）最大应力偏差 <= 5%
+    single_body_required: true                    # FEA 零件必须为单实体无分离缝，保证网格连续性
+
+  # 3 个核心受力结构件包络与工况矩阵
+  components:
+    traction_bedframe:
+      part_file: "FEA_TractionBedframe.SLDPRT"
+      material_key: "astm_a36"
+      # 沿用 dimensions.yaml 机房 X/Z 世界坐标：X in [-360, +980], Z in [-600, +200], Y=0 对齐 deck_top_y=16400
+      envelope_x_mm: [-360.0, 980.0]
+      envelope_z_mm: [-600.0, 200.0]
+      support_clear_span_mm: 1100.0               # 两侧支承区 [-360,-240] 与 [+860,+980] 净跨距
+      max_deflection_mm: 1.10                     # L / 1000
+      mesh_coarse_mm: 24.0
+      mesh_fine_mm: 12.0
+      load_cases:
+        LC-1A:
+          name: "Bedframe_LC1A_FullLoad"
+          category: "static"
+          min_fos: 3.0
+          max_deflection_mm: 1.10
+        LC-1B:
+          name: "Bedframe_LC1B_Overload125"
+          category: "overload"
+          min_fos: 3.0
+          max_deflection_mm: 1.10
+
+    car_sling:
+      part_file: "FEA_CarSling.SLDPRT"
+      material_key: "astm_a36"
+      # 沿用 dimensions.yaml 轿厢局部坐标：轿宽 1350 mm (X in [-675,+675])，立柱外缘严格落在右侧 40 mm 间隙内
+      car_clear_width_mm: 1350.0
+      stile_outer_half_x_mm: 711.0                # 距右侧导轨 (+715) 保持 4 mm 余量
+      crosshead_y_range_mm: [2300.0, 2480.0]      # 对齐 roof_sling_height_mm: 180
+      bolster_y_range_mm: [-160.0, 0.0]           # 轿底托梁
+      support_clear_span_mm: 1350.0
+      max_deflection_mm: 1.35                     # L / 1000
+      mesh_coarse_mm: 24.0
+      mesh_fine_mm: 12.0
+      load_cases:
+        LC-2A:
+          name: "CarSling_LC2A_Overload125"
+          category: "overload"
+          min_fos: 3.0
+          max_deflection_mm: 1.35
+        LC-2B:
+          name: "CarSling_LC2B_Impact2_5g"
+          category: "impact_2_5g"
+          min_fos: 1.5
+          max_deflection_mm: null
+
+    safety_gear_body:
+      part_file: "FEA_SafetyGearBody.SLDPRT"
+      material_key: "alloy_steel"
+      # 沿用 dimensions.yaml 安全钳高度 Y_local[260,440] = 180 mm，钳口跨 T 型导轨叶片 (16 mm) 留楔块空间 30 mm
+      body_height_y_mm: 180.0
+      rail_jaw_slot_z_mm: 30.0
+      jaw_throat_depth_x_mm: 65.0
+      root_fillet_radius_mm: 15.0                 # U 型钳口根部全圆角，消除数学应力奇异点
+      mesh_coarse_mm: 8.0
+      mesh_fine_mm: 4.0
+      load_cases:
+        LC-3A:
+          name: "SafetyGear_LC3A_Impact2_5g"
+          category: "impact_2_5g"
+          min_fos: 1.5
+          max_deflection_mm: null
+
+# ---------------------------------------------------------------------------
+# 3. Phase 3B 缩比 3D 打印可制造方案契约（3A 门控确认后执行）
+# ---------------------------------------------------------------------------
+print3d:
+  workspace_dir: "cad/print3d"
+  scale_ratio: 25                                 # 1:25 缩比
+  process: "FDM"
+  build_volume_mm: [256.0, 256.0, 256.0]          # 主流桌面 FDM 成型仓
+  nozzle_diameter_mm: 0.4
+  recommended_materials: ["PLA", "PETG"]
+  support_policy: "support_free_or_minimal"
+  overall_envelope_mm:
+    width_x_mm: 96.0                              # 2400 / 25
+    depth_z_mm: 80.0                              # 2000 / 25
+    height_y_mm: 730.0                            # ~18250 / 25
+    floor_module_height_mm: 120.0                 # 3000 / 25
+  dfm_rules:
+    min_wall_thickness_mm: 1.6                    # >= 4 圈 0.4 mm 喷嘴线宽
+    sliding_clearance_mm: 0.4                     # 门轨/导靴自由滑动间隙
+    press_fit_clearance_mm: 0.2                   # 定位榫槽配合间隙
+    max_overhang_deg: 45.0
+  architecture:
+    shaft_style: "open_frame_modular_5_floor"     # 延续 1:1 开放式骨架，5 段模块化拼接
+    inter_module_joint: "locating_tenon_and_m3_fastener"
+    drive_mechanism: "hand_crank_traction_sheave_nylon_cord"
+    nylon_cord_diameter_mm: [0.8, 1.0]
+    sliding_doors: "car_and_all_5_floors"
+    include_tolerance_coupon: true
+    local_exports_gitignored: ["STL", "3MF"]
