@@ -1,0 +1,17 @@
+# elevator-plc-cad-lab Python toolchain dependencies (recommended: Python 3.11 / 3.12 x64)
+# Usage:
+#   uv venv --python 3.11 .venv
+#   uv pip install --python .venv/Scripts/python.exe -r requirements.txt
+
+# Contract parsing (specs/dimensions.yaml)
+pyyaml>=6.0
+
+# SolidWorks 2026 COM automation (cad/scripts & L2 bridge)
+pywin32>=306; sys_platform == "win32"
+
+# L2 Siemens S7-1500 runtime communication (OPC UA & S7 protocol)
+asyncua>=1.1
+python-snap7>=2.0
+
+# Contract, geometry math, and simulation verification tests
+pytest>=8.0

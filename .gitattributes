@@ -24,6 +24,8 @@
 *.zap18 binary
 *.zap19 binary
 *.zap20 binary
+*.zap21 binary
+*.glb binary
 *.png binary
 *.jpg binary
 *.jpeg binary

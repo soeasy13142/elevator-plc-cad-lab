@@ -25,6 +25,14 @@
 *.gcode
 *.obj
 *.mtl
+*.glb
+*.GLB
+*.gltf
+*.GLTF
+*.step
+*.STEP
+*.stp
+*.STP
 *.swb
 *.swj
 
