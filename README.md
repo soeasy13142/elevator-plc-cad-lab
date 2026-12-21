@@ -15,13 +15,13 @@
 
 ## 当前状态
 
-- **阶段**：`Phase 1（L1 闭环）已完成并关闭门控（PLC + SolidWorks CAD 双主线均已实机验收），待启动 Phase 2`（Phase 0 架构拍板详见 [`ADR-0002`](./docs/adr/0002-plc-platform-selection.md) 与 [`ADR-0003`](./docs/adr/0003-solidworks-assembly-and-l2-drive.md)）
-- **核心拍板**：主 PLC 平台锁定 **西门子 TIA Portal V21.1（`S7-1500` `CPU 1511-1 PN` + `SCL`）**；3D 侧锁定 **SolidWorks 2026 1:1 基准面参数化 COM 装配 + L2 纯 COM 实时驱动优先（满配含动态钢丝绳实测 `4.05 FPS` / `246.85 ms`，保留 `.glb` 轻量视图退路）**。
-- **Phase 1 已完成**：
-  - [`specs/`](./specs/README.md) 机电共享契约 `v1.0.1`（`dimensions.yaml`、`io-map.md`、`state-machine.md`）已冻结；
-  - [`plc/`](./plc/README.md) S7-1500 Tier 1 五层全集选 SCL 程序已完成（`DB100` 非优化接口块 + 4 个核心 FB + `OB1`/`OB30`），TIA Portal 原生编译 **`0 Error / 0 Warning`**，在 **`S7-PLCSIM Advanced V9.0`** 上通过 **`TC-01 ~ TC-10` 全部 10 项实机验收**，`DB100` 20 次往返读写均值 **`0.18 ms`**（`0/20` 丢包），并导出源码与 `624.7 KB` 精简 `.zap21` 归档；
-  - [`cad/`](./cad/README.md) SolidWorks 2026 1:1 五层电梯 **13 零件 / 21 实例**顶层扁平参数化装配体已完成（T 型导轨、底坑双弹簧缓冲器、永磁蓝主机与 4 槽双轮、中空不锈钢轿厢与 U 型导靴、12 层铸铁对重、分体半透明蓝玻璃双开门、`1F–5F` 门楣数字牌、4 股动态伸缩钢丝绳与机房过绳孔），实机通过 `1F/3F/5F` 世界坐标断言与 **全装配 `0` 干涉** 核验，50 步含动态钢丝绳 `EditRebuild3` 均值 **`246.85 ms`（`4.05 FPS`）** 远超 `500 ms` 门控，原生 `.glb` 导出 `766.7 KB`（`92.7 ms`），已产出 4 张多视角高清图与 `9.0 s` H.264 演示视频并核验 `cmotionsw.dll` Motion 算例。
-- **下一步**：按需启动 **Phase 2（L2 联合仿真与 Tier 2 工业安全补齐）**——搭建 `bridge/` 打通 `S7-PLCSIM Advanced (DB100) ↔ SolidWorks 2026 COM` 实时闭环，并补齐门防夹、超载、消防迫降、急停/检修逻辑。
+- **阶段**：`Phase 1（L1 闭环）+ Tier 2 工业安全与 CAD 硬件 1:1 全量对齐已完成实机验收，待搭建 Phase 2 L2 联调桥接层`（Phase 0 架构拍板详见 [`ADR-0002`](./docs/adr/0002-plc-platform-selection.md) 与 [`ADR-0003`](./docs/adr/0003-solidworks-assembly-and-l2-drive.md)）
+- **核心拍板**：主 PLC 平台锁定 **西门子 TIA Portal V21.1（`S7-1500` `CPU 1511-1 PN` + `SCL`）**；3D 侧锁定 **SolidWorks 2026 1:1 基准面参数化 COM 装配 + L2 纯 COM 实时驱动优先（满配含动态钢丝绳与全套交互/安全机构实测 `7.90 FPS` / `126.51 ms`，保留 `.glb` 轻量视图退路）**。
+- **已完成实机闭环（`v1.1.0`）**：
+  - [`specs/`](./specs/README.md) 机电共享契约 `v1.1.0`（`dimensions.yaml`、`io-map.md`、`state-machine.md`）已冻结（零破坏性兼容 `DB100` `84 B` 偏移，补齐检修点动/故障复位点位与全套人机交互/安全机构包络）；
+  - [`plc/`](./plc/README.md) S7-1500 **Tier 1 全集选 + Tier 2 五项工业安全**（门防夹光幕、超载报警、消防迫降、急停与上下越程保护+人工复位、检修低速点动）SCL 程序已完成，TIA Portal 原生编译 **`0 Error / 0 Warning`**，在 **`S7-PLCSIM Advanced V9.0`** 上通过 **`TC-01 ~ TC-16` 全部 16/16 实机验收**，`DB100` 20 次往返读写均值 **`0.26 ms`**（`0/20` 丢包），并导出最新源码与 `683.6 KB` 精简 `.zap21` 归档；
+  - [`cad/`](./cad/README.md) SolidWorks 2026 1:1 五层电梯 **13 零件 / 21 实例**顶层扁平参数化装配体已完成 **PLC↔CAD 1:1 功能全量对齐**（5 层厅外呼梯盒 LOP `1F单上/2–4F双键/5F单下`、轿内操纵箱 COP、1F 消防迫降盒、轿顶检修盒、底坑急停、5 层平层隔磁板与光电感应器、上下越程极限开关与撞弓、机房西门子风格 PLC 电控柜、轿门门刀与厅门机械门锁、机房限速器+轿底安全钳+底坑张紧轮与限速器绳，以及动态伸缩钢丝绳），实机通过 `1F/3F/5F` 世界坐标断言与 **全装配 `0` 干涉** 核验，50 步含动态钢丝绳 `EditRebuild3` 均值 **`126.51 ms`（`7.90 FPS`）** 强通过 `500 ms` 门控，原生 `.glb` 导出 `1371.2 KB`（`103.2 ms`），已产出 6 张多视角高清图与 `9.0 s` H.264 演示视频并核验 `cmotionsw.dll` Motion 算例。
+- **下一步**：启动 **Phase 2（L2 联合仿真桥接层与上位机交互看板）**——搭建 `bridge/` 打通 `S7-PLCSIM Advanced (DB100) ↔ SolidWorks 2026 COM` 实时闭环，并提供带呼梯按钮/登记灯/楼层方向显屏与 Tier 2 安全触发控件的 L2 监控面板。
 
 ---
 
