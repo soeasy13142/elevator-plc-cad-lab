@@ -1,0 +1,141 @@
+# elevator-plc-cad-lab 机电共享尺寸与运动学契约（唯一真源）
+# 状态：v1.0.0 已冻结（Phase 1 L1 基线）
+# 坐标系约定（SolidWorks 右手坐标系，Y 轴竖直向上，单位严格为 mm / s / rad）：
+#   +X : 井道向右（轿门开合方向；右侧布置对重）
+#   +Y : 竖直向上（Y = 0 严格对齐 1F 层站地坎）
+#   +Z : 朝向厅门/层站正面（候梯厅一侧）
+
+schema_version: "1.0.0"
+status: "frozen"
+frozen_date: "2026-12-21"
+units:
+  length: "mm"
+  time: "s"
+  speed: "mm/s"
+  angle: "deg"
+
+building:
+  floors_count: 5
+  floor_height_mm: 3000
+  travel_mm: 12000
+  pit_depth_mm: 1500          # Y = -1500 .. 0
+  pit_slab_thickness_mm: 150  # Y = -1650 .. -1500
+  overhead_height_mm: 4200    # Y = 12000 .. 16200（5F 地坎至机房楼板底面）
+  machine_slab_thickness_mm: 200  # Y = 16200 .. 16400
+  total_clear_shaft_height_mm: 17700
+  floor_elevations_mm:
+    1: 0
+    2: 3000
+    3: 6000
+    4: 9000
+    5: 12000
+
+shaft:
+  layout: "side_counterweight_right"
+  clear_width_mm: 2200        # X in [-1100, +1100]
+  clear_depth_mm: 1800        # Z in [-900, +900]
+  column_section_mm: 100      # 四角钢结构立柱 100x100，外包络 X in [-1200,+1200], Z in [-1000,+1000]
+  ring_beam_height_mm: 150    # 每层地坎下方圈梁高 150 mm
+  transom_height_mm: 150      # 每层厅门上楣梁（Y_floor + 2150 .. Y_floor + 2300）
+  landing_doorway:
+    center_x_mm: -175
+    clear_width_mm: 900       # X in [-625, +275]
+    clear_height_mm: 2100     # Y_local in [0, 2100]
+
+car:
+  center_x_mm: -175
+  center_z_mm: -50
+  width_mm: 1350              # X in [-850, +500]
+  depth_mm: 1400              # Z in [-750, +650]
+  height_mm: 2300             # Y_local in [0, 2300]
+  wall_thickness_mm: 40
+  roof_sling_height_mm: 180   # 顶部上梁/轿顶架高度，5F 时总高 14480 < 16200
+  travel_range_mm: [0, 12000]
+
+doors:
+  type: "center_opening_2_leaf"
+  leaf_width_mm: 450
+  leaf_height_mm: 2100
+  leaf_thickness_mm: 40
+  clear_opening_width_mm: 900
+  closed_half_gap_mm: 2       # 每扇门距中缝 2 mm（总缝 4 mm），确保零接触干涉
+  max_leaf_stroke_mm: 450     # 单扇开门最大位移（闭=2 mm，满开=450 mm）
+  car_door:
+    center_x_mm: -175
+    z_range_mm: [670, 710]    # 距轿厢前壁(+650)留 20 mm 间隙
+    open_x_limits_mm:
+      left_leaf: [-1075, -625]   # 距左侧井道内壁(-1100)余量 25 mm
+      right_leaf: [275, 725]     # Z 在 +670..+710，与对重(Z <= +450)全空间零干涉
+  hall_doors:
+    floors: [1, 2, 3, 4, 5]
+    center_x_mm: -175
+    z_range_mm: [820, 860]    # 距轿门(+710)留 110 mm 门刀运行间隙，距前立柱(+900)留 40 mm
+
+counterweight:
+  center_x_mm: 850
+  center_z_mm: -50
+  width_mm: 220               # X in [+740, +960]（距右侧井道内壁 +1100 余 140 mm，距轿厢 +500 余 240 mm）
+  depth_mm: 1000              # Z in [-550, +450]
+  height_mm: 2600             # 1F 时 Y in [12000, 14600]；5F 时 Y in [0, 2600]
+  coupling_formula: "cwt_y_mm = 12000 - car_y_mm"
+
+guide_rails:
+  car_rails:
+    width_x_mm: 100
+    depth_z_mm: 140           # Z in [-120, +20]（对齐轿厢中心 Z=-50）
+    left_x_range_mm: [-1020, -920]   # 距轿厢左壁(-850)留 70 mm 导靴区
+    right_x_range_mm: [540, 640]     # 距轿厢右壁(+500)留 40 mm，距对重(+740)留 100 mm
+    y_range_mm: [-1500, 16200]
+  counterweight_rails:
+    width_x_mm: 100           # X in [+800, +900]（对齐对重中心 X=+850）
+    depth_z_mm: 120
+    back_z_range_mm: [-720, -600]    # 距对重后沿(-550)留 50 mm
+    front_z_range_mm: [500, 620]     # 距对重前沿(+450)留 50 mm
+    y_range_mm: [-1500, 16200]
+
+traction_machine:
+  deck_top_y_mm: 16400
+  plane_z_mm: -50
+  traction_sheave:
+    diameter_mm: 600
+    radius_mm: 300
+    thickness_z_mm: 120       # Z in [-110, +10]
+    axle_x_mm: 125            # 左切点 125 - 300 = -175 mm（严格对齐轿厢中心）
+    axle_y_mm: 17050          # 底部 16750 mm（距机房板 +16400 余 350 mm）
+    rotation_formula: "sheave_deg = (car_y_mm / 300.0) * (180.0 / pi)"
+  deflector_sheave:
+    diameter_mm: 400
+    radius_mm: 200
+    thickness_z_mm: 100       # Z in [-100, 0]
+    axle_x_mm: 650            # 右切点 650 + 200 = +850 mm（严格对齐对重中心）
+    axle_y_mm: 16650          # 底部 16450 mm（与曳引轮中心距 660 mm > R1+R2=500 mm，净距 160 mm）
+  motor_housing:
+    x_range_mm: [-325, 125]
+    y_range_mm: [16400, 17350]
+    z_range_mm: [-550, -130]  # 位于曳引轮后侧，留 20 mm 轴向间隙
+
+kinematics:
+  sim_cycle_ms: 100           # 虚拟井道仿真步长（PLC OB30 或 100 ms 节拍脉冲）
+  sim_time_scale_default: 1.0 # 默认 1.0x 真实速度，可调 [0.5, 3.0]
+  car:
+    high_speed_mm_s: 1000     # 1.0 m/s 额定高速
+    low_speed_mm_s: 200       # 0.2 m/s 平层爬行低速
+    decel_distance_mm: 400    # 距目标楼层 400 mm 切换为低速平层
+    level_tolerance_mm: 10    # |CarPos - TargetPos| <= 10 mm 判定平层到位
+    brake_release_delay_ms: 200
+    brake_engage_delay_ms: 200
+  door:
+    speed_mm_s: 300           # 单扇门速 300 mm/s（450 mm 行程约 1.5 s 开满）
+    open_hold_time_ms: 3000   # 开门到位后默认保持 3.0 s
+    closed_threshold_mm: 5    # <= 5 mm 判定关门到位
+    opened_threshold_mm: 445  # >= 445 mm 判定开门到位
+
+cad_mate_drivers:
+  # SolidWorks 装配体中暴露给 COM 桥接层的标准驱动配合名
+  car_vertical_mate: "Car_Y_Dist"                # Range: 0 .. 12000 mm
+  counterweight_vertical_mate: "Cwt_Y_Dist"      # Range: 0 .. 12000 mm (= 12000 - Car_Y)
+  car_door_left_mate: "CarDoorLeft_Dist"         # Range: 2 .. 450 mm
+  car_door_right_mate: "CarDoorRight_Dist"       # Range: 2 .. 450 mm
+  hall_door_left_pattern: "HallDoorLeft_F{n}_Dist"   # n in 1..5, Range: 2 .. 450 mm
+  hall_door_right_pattern: "HallDoorRight_F{n}_Dist" # n in 1..5, Range: 2 .. 450 mm
+  traction_sheave_angle_mate: "Sheave_Angle"     # Range: 0 .. 360 deg (mod 360)
