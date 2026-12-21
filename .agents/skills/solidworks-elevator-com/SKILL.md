@@ -1,0 +1,46 @@
+---
+name: solidworks-elevator-com
+description: >-
+  SolidWorks 2026 Python COM 参数化建模、1:1 电梯装配体构建、基准面配合与实时位置驱动避坑指南。
+  在构建或修改 cad/ 下零件、装配体、干涉校验或 L2 COM 驱动脚本前必须遵循。
+---
+
+# SolidWorks 2026 Python COM 工程技能（实测沉淀）
+
+本技能沉淀自 `elevator-plc-cad-lab` Phase 0（`Eval-02`）在 **SOLIDWORKS 2026 SP05.4 (`34.5.4`) + Python 3.11 `pywin32`** 下的实机验证，配套唯一尺寸真源 `specs/dimensions.yaml`。
+
+## 1. 坐标系与模板约定
+
+- **坐标系**：SolidWorks 右手坐标系，**`+Y` 竖直向上**（`Y = 0` 对齐 1F 层站地坎），`+X` 向右（右侧布置对重），`+Z` 朝向厅门正面。
+- **Top Plane 草图坐标映射**：在 `上视基准面`（Top Plane）草绘时，草图 `X = 模型 X`，但**草图 `Y = -模型 Z`**；所有 COM 长度参数单位一律为 **米（`mm / 1000.0`）**。
+- **显式模板路径**：切勿直接依赖 `sw.GetUserPreferenceStringValue(9)`（本机指向了 `MBD\assembly 0250mm and smaller.asmdot`），须显式传入：
+  - 零件：`C:\ProgramData\SOLIDWORKS\SOLIDWORKS 2026\templates\gb_part.prtdot`
+  - 装配体：`C:\ProgramData\SOLIDWORKS\SOLIDWORKS 2026\templates\gb_assembly.asmdot`
+- **基准面动态发现**：勿硬编码 `"Front Plane"`/`"Top Plane"`，遍历 `model.FirstFeature` 筛 `GetTypeName2 == "RefPlane"` 获取 `[前视基准面, 上视基准面, 右视基准面]`。
+
+## 2. 经实测验证的 7 条 pywin32 晚绑定 COM 避坑红线
+
+1. **无参方法变属性**：`sw.RevisionNumber`、`sw.GetDocumentCount`、`sw.GetExecutablePath`、`asm.EditRebuild3`、`body.GetBodyBox`、`idm.GetInterferenceCount` 在晚绑定下不可直接加 `()`，统一封装：
+   ```python
+   def com_get(obj, attr):
+       v = getattr(obj, attr)
+       return v() if callable(v) else v
+   ```
+2. **`SelectByID2` 空 Callout 参数**：第 8 参传 Python `None` 报 `类型不匹配`，必须传 `win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)`。
+3. **`AddMate5` 完整 15 参数签名**：须传满 15 参，末参 `ErrorStatus` 必须为 `VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)`；返回 `err.value == 1`（`swAddMateError_NoError`）表示无错。
+4. **`AddComponent5` 放置中心与 `Flip` 方向校核**：`AddComponent5(..., X, Y, Z)` 按零件**包围盒中心**放置而非零件原点；创建距离/角度配合后**必须读取 `comp.GetBox(False, False)` 核对世界坐标**以确认 `Flip` 正负向正确。
+5. **Plane-to-Plane 基准面配合优先**：可动机构全部使用组件基准面（`comp.FeatureByName(plane_name).Select2(append, 1)`）建立配合，彻底消除拓扑面命名漂移；距离配合驱动名严格对齐 `specs/dimensions.yaml` 的 `cad_mate_drivers`。
+6. **静默保存用 `SaveAs3`**：`Save3` 需 ByRef 错误/警告参数，无痛静默保存优先用 `model.SaveAs3(path, 0, 1)`（返回 `0` 为成功）。已由打开的装配体引用的零件单独导出前，须先 `sw.ActivateDoc(part_doc.GetTitle)`。
+7. **`GetMotionStudyManager` 强制方法分派**：直接属性访问报 `找不到成员`，须通过底层 `Invoke` 获取：
+   ```python
+   dispid = asm.Extension._oleobj_.GetIDsOfNames("GetMotionStudyManager")
+   msm = win32com.client.Dispatch(
+       asm.Extension._oleobj_.Invoke(dispid, 0, pythoncom.DISPATCH_METHOD, True)
+   )
+   ```
+
+## 3. 成型验收与性能门控
+
+- **零件校验**：每个 `.SLDPRT` 保存前须检查 `len(model.GetBodies2(0, True)) >= 1` 并核对包围盒尺寸与 `specs/dimensions.yaml` 误差 `<= 0.1 mm`。
+- **装配体校验**：在 `1F 关门`、`3F 开门`、`5F 全开` 等关键位姿调用 `InterferenceDetectionManager` 确认 **0 干涉**。
+- **L2 驱动性能门控**：实时刷新使用 `EditRebuild3`（快于 `ForceRebuild3` 约 33%）；完整五层装配体需在 50 步压测中守住单步均值 `<= 500 ms`（`>= 2 FPS`），否则按 `ADR-0003` 启用原生 `.glb` / 分件 `.STL` 轻量化 3D 视图退路。
