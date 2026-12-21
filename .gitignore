@@ -21,6 +21,7 @@
 *.stl
 *.STL
 *.3mf
+*.3MF
 *.amf
 *.gcode
 *.obj
@@ -39,6 +40,12 @@
 # SolidWorks Simulation / Motion 临时求解缓存
 *.CWR
 *.cwr
+*.CWB
+*.cwb
+*.FLD
+*.fld
+*.RES
+*.res
 *.OUT
 *.LOG
 *.ERR
