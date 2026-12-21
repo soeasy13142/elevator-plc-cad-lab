@@ -1,0 +1,9 @@
+ORGANIZATION_BLOCK "Cyclic_100ms"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+
+BEGIN
+	// Deterministic 100 ms simulation tick counter consumed by Main (OB1)
+	"ElevatorRuntime_DB".Tick100msCount := "ElevatorRuntime_DB".Tick100msCount + 1;
+END_ORGANIZATION_BLOCK
+

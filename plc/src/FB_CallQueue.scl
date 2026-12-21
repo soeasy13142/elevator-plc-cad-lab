@@ -1,0 +1,122 @@
+FUNCTION_BLOCK "FB_CallQueue"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT 
+      CarCallIn : Array[1..5] of Bool;
+      HallUpIn : Array[1..5] of Bool;
+      HallDownIn : Array[1..5] of Bool;
+      CurrentFloor : Int;
+      CurrentDirection : Int;
+      StateCode : Int;
+      ClearAll : Bool;
+      ClearFloor : Int;
+      ClearCar : Bool;
+      ClearHallUp : Bool;
+      ClearHallDown : Bool;
+   END_VAR
+
+   VAR_OUTPUT 
+      CarCallLatched : Array[1..5] of Bool;
+      HallUpLatched : Array[1..5] of Bool;
+      HallDownLatched : Array[1..5] of Bool;
+      SameFloorCallPulse : Bool;
+   END_VAR
+
+   VAR 
+      statCarCall : Array[1..5] of Bool;
+      statHallUp : Array[1..5] of Bool;
+      statHallDown : Array[1..5] of Bool;
+      statPrevCarCall : Array[1..5] of Bool;
+      statPrevHallUp : Array[1..5] of Bool;
+      statPrevHallDown : Array[1..5] of Bool;
+   END_VAR
+
+   VAR_TEMP 
+      i : Int;
+      edgeCar : Bool;
+      edgeUp : Bool;
+      edgeDown : Bool;
+      isAtDoorState : Bool;
+      sameFloorPulse : Bool;
+   END_VAR
+
+
+BEGIN
+	#sameFloorPulse := FALSE;
+	#isAtDoorState := (#StateCode = 0) OR (#StateCode = 50) OR (#StateCode = 60) OR (#StateCode = 70);
+	
+	IF #ClearAll THEN
+	    FOR #i := 1 TO 5 DO
+	        #statCarCall[#i] := FALSE;
+	        #statHallUp[#i] := FALSE;
+	        #statHallDown[#i] := FALSE;
+	        #statPrevCarCall[#i] := #CarCallIn[#i];
+	        #statPrevHallUp[#i] := #HallUpIn[#i];
+	        #statPrevHallDown[#i] := #HallDownIn[#i];
+	    END_FOR;
+	ELSE
+	    // Apply stop-clear request from FSM
+	    IF (#ClearFloor >= 1) AND (#ClearFloor <= 5) THEN
+	        IF #ClearCar THEN
+	            #statCarCall[#ClearFloor] := FALSE;
+	        END_IF;
+	        IF #ClearHallUp THEN
+	            #statHallUp[#ClearFloor] := FALSE;
+	        END_IF;
+	        IF #ClearHallDown THEN
+	            #statHallDown[#ClearFloor] := FALSE;
+	        END_IF;
+	    END_IF;
+	
+	    // Latch rising edges of all valid calls (HallUp[5] and HallDown[1] always ignored)
+	    FOR #i := 1 TO 5 DO
+	        #edgeCar := #CarCallIn[#i] AND NOT #statPrevCarCall[#i];
+	        #edgeUp := (#i <= 4) AND #HallUpIn[#i] AND NOT #statPrevHallUp[#i];
+	        #edgeDown := (#i >= 2) AND #HallDownIn[#i] AND NOT #statPrevHallDown[#i];
+	
+	        #statPrevCarCall[#i] := #CarCallIn[#i];
+	        #statPrevHallUp[#i] := #HallUpIn[#i];
+	        #statPrevHallDown[#i] := #HallDownIn[#i];
+	
+	        IF (#i = #CurrentFloor) AND #isAtDoorState THEN
+	            IF #edgeCar THEN
+	                #sameFloorPulse := TRUE;
+	            END_IF;
+	            IF #edgeUp THEN
+	                IF (#StateCode = 0) OR (#StateCode = 50) OR (#StateCode = 60) OR (#CurrentDirection >= 0) THEN
+	                    #sameFloorPulse := TRUE;
+	                ELSE
+	                    #statHallUp[#i] := TRUE;
+	                END_IF;
+	            END_IF;
+	            IF #edgeDown THEN
+	                IF (#StateCode = 0) OR (#StateCode = 50) OR (#StateCode = 60) OR (#CurrentDirection <= 0) THEN
+	                    #sameFloorPulse := TRUE;
+	                ELSE
+	                    #statHallDown[#i] := TRUE;
+	                END_IF;
+	            END_IF;
+	        ELSE
+	            IF #edgeCar THEN
+	                #statCarCall[#i] := TRUE;
+	            END_IF;
+	            IF #edgeUp THEN
+	                #statHallUp[#i] := TRUE;
+	            END_IF;
+	            IF #edgeDown THEN
+	                #statHallDown[#i] := TRUE;
+	            END_IF;
+	        END_IF;
+	    END_FOR;
+	END_IF;
+	
+	// Enforce invalid boundary hall calls permanently FALSE
+	#statHallUp[5] := FALSE;
+	#statHallDown[1] := FALSE;
+	
+	#CarCallLatched := #statCarCall;
+	#HallUpLatched := #statHallUp;
+	#HallDownLatched := #statHallDown;
+	#SameFloorCallPulse := #sameFloorPulse;
+END_FUNCTION_BLOCK
+

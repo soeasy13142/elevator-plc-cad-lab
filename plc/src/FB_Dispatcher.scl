@@ -1,0 +1,203 @@
+FUNCTION_BLOCK "FB_Dispatcher"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT 
+      CarCall : Array[1..5] of Bool;
+      HallUp : Array[1..5] of Bool;
+      HallDown : Array[1..5] of Bool;
+      CarPos_mm : Real;
+      CurrentFloor : Int;
+      CurrentDirection : Int;
+      IsMoving : Bool;
+      LockTarget : Bool;
+      CurrentTargetFloor : Int;
+   END_VAR
+
+   VAR_OUTPUT 
+      NextDirection : Int;
+      NextTargetFloor : Int;
+      HasCallAbove : Bool;
+      HasCallBelow : Bool;
+      HasAnyCall : Bool;
+   END_VAR
+
+   VAR_TEMP 
+      i : Int;
+      floorPos : Real;
+      hasAbove : Bool;
+      hasBelow : Bool;
+      hasCurrent : Bool;
+      hasAny : Bool;
+      canStopUp : Bool;
+      canStopDown : Bool;
+      upPrimary : Int;
+      upFallback : Int;
+      dnPrimary : Int;
+      dnFallback : Int;
+      upTarget : Int;
+      dnTarget : Int;
+      bestFloor : Int;
+      bestDist : Int;
+      dist : Int;
+      anyAtFloor : Bool;
+      outDir : Int;
+      outTarget : Int;
+   END_VAR
+
+   VAR CONSTANT 
+      FLOOR_HEIGHT_MM : Real := 3000.0;
+      DECEL_DIST_MM : Real := 400.0;
+      LEVEL_TOL_MM : Real := 10.0;
+   END_VAR
+
+
+BEGIN
+	#hasAbove := FALSE;
+	#hasBelow := FALSE;
+	#hasCurrent := FALSE;
+	#hasAny := FALSE;
+	#upPrimary := 0;
+	#upFallback := 0;
+	#dnPrimary := 0;
+	#dnFallback := 0;
+	#bestFloor := 0;
+	#bestDist := 99;
+	
+	// Single-pass scan for directional candidates and above/below presence
+	FOR #i := 1 TO 5 DO
+	    #anyAtFloor := #CarCall[#i] OR #HallUp[#i] OR #HallDown[#i];
+	    IF #anyAtFloor THEN
+	        #hasAny := TRUE;
+	        IF #i > #CurrentFloor THEN
+	            #hasAbove := TRUE;
+	        ELSIF #i < #CurrentFloor THEN
+	            #hasBelow := TRUE;
+	        ELSE
+	            #hasCurrent := TRUE;
+	        END_IF;
+	
+	        // Nearest non-current floor for IDLE initial direction (tie prefers upward)
+	        IF #i <> #CurrentFloor THEN
+	            #dist := ABS(#i - #CurrentFloor);
+	            IF (#dist < #bestDist) OR ((#dist = #bestDist) AND (#i > #CurrentFloor)) THEN
+	                #bestDist := #dist;
+	                #bestFloor := #i;
+	            END_IF;
+	        END_IF;
+	    END_IF;
+	
+	    #floorPos := INT_TO_REAL(#i - 1) * #FLOOR_HEIGHT_MM;
+	
+	    // Upward stoppable check (already-committed target stays eligible until passed)
+	    IF NOT #IsMoving THEN
+	        #canStopUp := #i > #CurrentFloor;
+	        #canStopDown := #i < #CurrentFloor;
+	    ELSE
+	        IF (#CurrentDirection = 1) AND (#i = #CurrentTargetFloor) AND (#floorPos >= (#CarPos_mm - #LEVEL_TOL_MM)) THEN
+	            #canStopUp := TRUE;
+	        ELSE
+	            #canStopUp := (#floorPos - #CarPos_mm) >= #DECEL_DIST_MM;
+	        END_IF;
+	
+	        IF (#CurrentDirection = -1) AND (#i = #CurrentTargetFloor) AND (#floorPos <= (#CarPos_mm + #LEVEL_TOL_MM)) THEN
+	            #canStopDown := TRUE;
+	        ELSE
+	            #canStopDown := (#CarPos_mm - #floorPos) >= #DECEL_DIST_MM;
+	        END_IF;
+	    END_IF;
+	
+	    // Upward Pass 1: lowest stoppable CarCall or HallUp
+	    IF #canStopUp AND (#CarCall[#i] OR #HallUp[#i]) AND (#upPrimary = 0) THEN
+	        #upPrimary := #i;
+	    END_IF;
+	    // Upward Pass 2: highest stoppable HallDown
+	    IF #canStopUp AND #HallDown[#i] THEN
+	        #upFallback := #i;
+	    END_IF;
+	
+	    // Downward Pass 1: highest stoppable CarCall or HallDown (overwritten ascending -> highest wins)
+	    IF #canStopDown AND (#CarCall[#i] OR #HallDown[#i]) THEN
+	        #dnPrimary := #i;
+	    END_IF;
+	    // Downward Pass 2: lowest stoppable HallUp (first ascending -> lowest wins)
+	    IF #canStopDown AND #HallUp[#i] AND (#dnFallback = 0) THEN
+	        #dnFallback := #i;
+	    END_IF;
+	END_FOR;
+	
+	IF #upPrimary <> 0 THEN
+	    #upTarget := #upPrimary;
+	ELSE
+	    #upTarget := #upFallback;
+	END_IF;
+	
+	IF #dnPrimary <> 0 THEN
+	    #dnTarget := #dnPrimary;
+	ELSE
+	    #dnTarget := #dnFallback;
+	END_IF;
+	
+	// Compute next direction and target floor
+	#outDir := #CurrentDirection;
+	#outTarget := #CurrentTargetFloor;
+	
+	IF #LockTarget THEN
+	    // Target locked during RUN_LOW / LEVEL_STOP
+	    #outDir := #CurrentDirection;
+	    #outTarget := #CurrentTargetFloor;
+	ELSIF #CurrentDirection = 1 THEN
+	    IF #upTarget <> 0 THEN
+	        #outDir := 1;
+	        #outTarget := #upTarget;
+	    ELSIF NOT #IsMoving THEN
+	        IF #dnTarget <> 0 THEN
+	            #outDir := -1;
+	            #outTarget := #dnTarget;
+	        ELSIF #hasCurrent THEN
+	            #outDir := 0;
+	            #outTarget := #CurrentFloor;
+	        ELSE
+	            #outDir := 0;
+	            #outTarget := 0;
+	        END_IF;
+	    END_IF;
+	ELSIF #CurrentDirection = -1 THEN
+	    IF #dnTarget <> 0 THEN
+	        #outDir := -1;
+	        #outTarget := #dnTarget;
+	    ELSIF NOT #IsMoving THEN
+	        IF #upTarget <> 0 THEN
+	            #outDir := 1;
+	            #outTarget := #upTarget;
+	        ELSIF #hasCurrent THEN
+	            #outDir := 0;
+	            #outTarget := #CurrentFloor;
+	        ELSE
+	            #outDir := 0;
+	            #outTarget := 0;
+	        END_IF;
+	    END_IF;
+	ELSE
+	    // IDLE (Direction = 0): choose nearest direction (tie prefers UP), then apply full-collective target rule
+	    IF #bestFloor > #CurrentFloor THEN
+	        #outDir := 1;
+	        #outTarget := #upTarget;
+	    ELSIF #bestFloor < #CurrentFloor AND (#bestFloor <> 0) THEN
+	        #outDir := -1;
+	        #outTarget := #dnTarget;
+	    ELSIF #hasCurrent THEN
+	        #outDir := 0;
+	        #outTarget := #CurrentFloor;
+	    ELSE
+	        #outDir := 0;
+	        #outTarget := 0;
+	    END_IF;
+	END_IF;
+	
+	#NextDirection := #outDir;
+	#NextTargetFloor := #outTarget;
+	#HasCallAbove := #hasAbove;
+	#HasCallBelow := #hasBelow;
+	#HasAnyCall := #hasAny;
+END_FUNCTION_BLOCK
+

@@ -1,0 +1,77 @@
+DATA_BLOCK "ElevatorIO_DB"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+NON_RETAIN
+   STRUCT 
+      Cmd : Struct
+         CarCall : Array[1..5] of Bool;
+         HallUp : Array[1..5] of Bool;
+         HallDown : Array[1..5] of Bool;
+         DoorOpenBtn : Bool;
+         DoorCloseBtn : Bool;
+         SystemEnable : Bool;
+         SimReset : Bool;
+         SimTimeScale : Real;
+         UseExternalSensor : Bool;
+         DoorSafetyEdge : Bool;
+         Overload : Bool;
+         FireRecall : Bool;
+         EmergencyStop : Bool;
+         InspectionMode : Bool;
+      END_STRUCT;
+      SimSensor : Struct
+         CarPos_mm : Real;
+         DoorOpen_mm : Real;
+         CurrentFloor : Int;
+         AtLevel : Bool;
+         DoorClosedLimit : Bool;
+         DoorOpenedLimit : Bool;
+         UpperLimit : Bool;
+         LowerLimit : Bool;
+      END_STRUCT;
+      Actuator : Struct
+         MotorUp : Bool;
+         MotorDown : Bool;
+         SpeedHigh : Bool;
+         SpeedLow : Bool;
+         BrakeRelease : Bool;
+         DoorOpenCmd : Bool;
+         DoorCloseCmd : Bool;
+         CarCallLamp : Array[1..5] of Bool;
+         HallUpLamp : Array[1..5] of Bool;
+         HallDownLamp : Array[1..5] of Bool;
+         AlarmBuzzer : Bool;
+      END_STRUCT;
+      Telemetry : Struct
+         CarPos_mm : Real;
+         CwtPos_mm : Real;
+         CarDoorOpen_mm : Real;
+         HallDoorOpen_mm : Array[1..5] of Real;
+         SheaveAngle_deg : Real;
+         CurrentFloor : Int;
+         TargetFloor : Int;
+         Direction : Int;
+         StateCode : Int;
+         Heartbeat : DInt;
+      END_STRUCT;
+   END_STRUCT;
+
+
+BEGIN
+   Cmd.SystemEnable := TRUE;
+   Cmd.SimTimeScale := 1.0;
+   SimSensor.DoorOpen_mm := 2.0;
+   SimSensor.CurrentFloor := 1;
+   SimSensor.AtLevel := TRUE;
+   SimSensor.DoorClosedLimit := TRUE;
+   Telemetry.CwtPos_mm := 12000.0;
+   Telemetry.CarDoorOpen_mm := 2.0;
+   Telemetry.HallDoorOpen_mm[1] := 2.0;
+   Telemetry.HallDoorOpen_mm[2] := 2.0;
+   Telemetry.HallDoorOpen_mm[3] := 2.0;
+   Telemetry.HallDoorOpen_mm[4] := 2.0;
+   Telemetry.HallDoorOpen_mm[5] := 2.0;
+   Telemetry.CurrentFloor := 1;
+
+END_DATA_BLOCK
+

@@ -1,0 +1,334 @@
+FUNCTION_BLOCK "FB_ElevatorFSM"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT 
+      SystemEnable : Bool;
+      SimResetPulse : Bool;
+      DoorOpenBtn : Bool;
+      DoorCloseBtn : Bool;
+      SameFloorCallPulse : Bool;
+      CarPos_mm : Real;
+      CurrentFloor : Int;
+      AtLevel : Bool;
+      DoorClosedLimit : Bool;
+      DoorOpenedLimit : Bool;
+      NextDirection : Int;
+      NextTargetFloor : Int;
+      HasCallAbove : Bool;
+      HasCallBelow : Bool;
+      DeltaSimMs : DInt;
+   END_VAR
+
+   VAR_OUTPUT 
+      MotorUp : Bool;
+      MotorDown : Bool;
+      SpeedHigh : Bool;
+      SpeedLow : Bool;
+      BrakeRelease : Bool;
+      DoorOpenCmd : Bool;
+      DoorCloseCmd : Bool;
+      AlarmBuzzer : Bool;
+      StateCode : Int;
+      ActiveDirection : Int;
+      ActiveTargetFloor : Int;
+      IsMoving : Bool;
+      LockTarget : Bool;
+      ClearFloor : Int;
+      ClearCar : Bool;
+      ClearHallUp : Bool;
+      ClearHallDown : Bool;
+   END_VAR
+
+   VAR 
+      statState : Int;
+      statDirection : Int;
+      statTargetFloor : Int;
+      statTimerMs : DInt;
+   END_VAR
+
+   VAR_TEMP 
+      targetPos : Real;
+      distToTarget : Real;
+      reachedTarget : Bool;
+      cmdMotorUp : Bool;
+      cmdMotorDown : Bool;
+      cmdSpeedHigh : Bool;
+      cmdSpeedLow : Bool;
+      cmdBrakeRelease : Bool;
+      cmdDoorOpen : Bool;
+      cmdDoorClose : Bool;
+      clrFloor : Int;
+      clrCar : Bool;
+      clrUp : Bool;
+      clrDown : Bool;
+   END_VAR
+
+   VAR CONSTANT 
+      STATE_IDLE : Int := 0;
+      STATE_PREPARE_RUN : Int := 10;
+      STATE_RUN_HIGH : Int := 20;
+      STATE_RUN_LOW : Int := 30;
+      STATE_LEVEL_STOP : Int := 40;
+      STATE_DOOR_OPENING : Int := 50;
+      STATE_DOOR_HOLD : Int := 60;
+      STATE_DOOR_CLOSING : Int := 70;
+      FLOOR_HEIGHT_MM : Real := 3000.0;
+      TRAVEL_MIN_MM : Real := 0.0;
+      TRAVEL_MAX_MM : Real := 12000.0;
+      DECEL_DIST_MM : Real := 400.0;
+      LEVEL_TOL_MM : Real := 10.0;
+      BRAKE_DELAY_MS : DInt := 200;
+      DOOR_HOLD_MS : DInt := 3000;
+   END_VAR
+
+
+BEGIN
+	// Default outputs (safe de-energized)
+	#cmdMotorUp := FALSE;
+	#cmdMotorDown := FALSE;
+	#cmdSpeedHigh := FALSE;
+	#cmdSpeedLow := FALSE;
+	#cmdBrakeRelease := FALSE;
+	#cmdDoorOpen := FALSE;
+	#cmdDoorClose := FALSE;
+	#clrFloor := 0;
+	#clrCar := FALSE;
+	#clrUp := FALSE;
+	#clrDown := FALSE;
+	
+	IF #SimResetPulse THEN
+	    #statState := #STATE_IDLE;
+	    #statDirection := 0;
+	    #statTargetFloor := 0;
+	    #statTimerMs := 0;
+	ELSE
+	    CASE #statState OF
+	        #STATE_IDLE:
+	            #statTimerMs := 0;
+	            IF #SystemEnable THEN
+	                IF (#DoorOpenBtn OR #SameFloorCallPulse OR (#NextTargetFloor = #CurrentFloor)) AND #AtLevel THEN
+	                    IF (#NextTargetFloor = #CurrentFloor) AND (#CurrentFloor >= 1) AND (#CurrentFloor <= 5) THEN
+	                        #clrFloor := #CurrentFloor;
+	                        #clrCar := TRUE;
+	                        #clrUp := TRUE;
+	                        #clrDown := TRUE;
+	                    END_IF;
+	                    #statState := #STATE_DOOR_OPENING;
+	                ELSIF (#NextTargetFloor >= 1) AND (#NextTargetFloor <= 5) AND (#NextTargetFloor <> #CurrentFloor) THEN
+	                    #statTargetFloor := #NextTargetFloor;
+	                    #statDirection := #NextDirection;
+	                    IF #DoorClosedLimit THEN
+	                        #statTimerMs := 0;
+	                        #statState := #STATE_PREPARE_RUN;
+	                    ELSE
+	                        #statState := #STATE_DOOR_CLOSING;
+	                    END_IF;
+	                ELSE
+	                    #statDirection := 0;
+	                    #statTargetFloor := 0;
+	                END_IF;
+	            END_IF;
+	
+	        #STATE_PREPARE_RUN:
+	            IF NOT #DoorClosedLimit THEN
+	                #statTimerMs := 0;
+	                #statState := #STATE_DOOR_CLOSING;
+	            ELSIF (#statTargetFloor < 1) OR (#statTargetFloor > 5) OR (#statDirection = 0) THEN
+	                #statTimerMs := 0;
+	                #statState := #STATE_IDLE;
+	            ELSE
+	                #cmdBrakeRelease := TRUE;
+	                #cmdMotorUp := (#statDirection = 1);
+	                #cmdMotorDown := (#statDirection = -1);
+	                #statTimerMs := #statTimerMs + #DeltaSimMs;
+	
+	                IF #statTimerMs >= #BRAKE_DELAY_MS THEN
+	                    #targetPos := INT_TO_REAL(#statTargetFloor - 1) * #FLOOR_HEIGHT_MM;
+	                    #distToTarget := ABS(#targetPos - #CarPos_mm);
+	                    #statTimerMs := 0;
+	                    IF #distToTarget > #DECEL_DIST_MM THEN
+	                        #statState := #STATE_RUN_HIGH;
+	                    ELSE
+	                        #statState := #STATE_RUN_LOW;
+	                    END_IF;
+	                END_IF;
+	            END_IF;
+	
+	        #STATE_RUN_HIGH:
+	            // Support dynamic full-collective insertion of a closer in-direction stop
+	            IF (#NextDirection = #statDirection) AND (#NextTargetFloor >= 1) AND (#NextTargetFloor <= 5) THEN
+	                IF ((#statDirection = 1) AND (#NextTargetFloor < #statTargetFloor)) OR
+	                   ((#statDirection = -1) AND (#NextTargetFloor > #statTargetFloor)) THEN
+	                    #statTargetFloor := #NextTargetFloor;
+	                END_IF;
+	            END_IF;
+	
+	            #targetPos := INT_TO_REAL(#statTargetFloor - 1) * #FLOOR_HEIGHT_MM;
+	            #distToTarget := ABS(#targetPos - #CarPos_mm);
+	
+	            IF #distToTarget <= #DECEL_DIST_MM THEN
+	                #statState := #STATE_RUN_LOW;
+	                #cmdBrakeRelease := TRUE;
+	                #cmdMotorUp := (#statDirection = 1);
+	                #cmdMotorDown := (#statDirection = -1);
+	                #cmdSpeedLow := TRUE;
+	            ELSE
+	                #cmdBrakeRelease := TRUE;
+	                #cmdMotorUp := (#statDirection = 1);
+	                #cmdMotorDown := (#statDirection = -1);
+	                #cmdSpeedHigh := TRUE;
+	            END_IF;
+	
+	        #STATE_RUN_LOW:
+	            #targetPos := INT_TO_REAL(#statTargetFloor - 1) * #FLOOR_HEIGHT_MM;
+	            #distToTarget := ABS(#targetPos - #CarPos_mm);
+	            #reachedTarget := (#distToTarget <= #LEVEL_TOL_MM) OR
+	                              ((#statDirection = 1) AND (#CarPos_mm >= (#targetPos - #LEVEL_TOL_MM))) OR
+	                              ((#statDirection = -1) AND (#CarPos_mm <= (#targetPos + #LEVEL_TOL_MM)));
+	
+	            IF #reachedTarget THEN
+	                #statTimerMs := 0;
+	                #statState := #STATE_LEVEL_STOP;
+	            ELSE
+	                #cmdBrakeRelease := TRUE;
+	                #cmdMotorUp := (#statDirection = 1);
+	                #cmdMotorDown := (#statDirection = -1);
+	                #cmdSpeedLow := TRUE;
+	            END_IF;
+	
+	        #STATE_LEVEL_STOP:
+	            #statTimerMs := #statTimerMs + #DeltaSimMs;
+	            IF #statTimerMs >= #BRAKE_DELAY_MS THEN
+	                // Stop-clear rule (specs/state-machine.md Section 2.3)
+	                #clrFloor := #CurrentFloor;
+	                #clrCar := TRUE;
+	                IF #statDirection = 1 THEN
+	                    #clrUp := TRUE;
+	                    IF NOT #HasCallAbove THEN
+	                        #clrDown := TRUE;
+	                    END_IF;
+	                ELSIF #statDirection = -1 THEN
+	                    #clrDown := TRUE;
+	                    IF NOT #HasCallBelow THEN
+	                        #clrUp := TRUE;
+	                    END_IF;
+	                ELSE
+	                    #clrUp := TRUE;
+	                    #clrDown := TRUE;
+	                END_IF;
+	
+	                #statTargetFloor := 0;
+	                #statTimerMs := 0;
+	                #statState := #STATE_DOOR_OPENING;
+	            END_IF;
+	
+	        #STATE_DOOR_OPENING:
+	            #cmdDoorOpen := TRUE;
+	            IF #DoorOpenedLimit THEN
+	                #cmdDoorOpen := FALSE;
+	                #statTimerMs := 0;
+	                #statState := #STATE_DOOR_HOLD;
+	            END_IF;
+	
+	        #STATE_DOOR_HOLD:
+	            IF #DoorOpenBtn OR #SameFloorCallPulse THEN
+	                #statTimerMs := 0;
+	            ELSIF #DoorCloseBtn THEN
+	                #statTimerMs := 0;
+	                #statState := #STATE_DOOR_CLOSING;
+	            ELSE
+	                #statTimerMs := #statTimerMs + #DeltaSimMs;
+	                IF #statTimerMs >= #DOOR_HOLD_MS THEN
+	                    #statTimerMs := 0;
+	                    #statState := #STATE_DOOR_CLOSING;
+	                END_IF;
+	            END_IF;
+	
+	        #STATE_DOOR_CLOSING:
+	            IF #DoorOpenBtn OR #SameFloorCallPulse THEN
+	                #statTimerMs := 0;
+	                #statState := #STATE_DOOR_OPENING;
+	                #cmdDoorOpen := TRUE;
+	            ELSIF #DoorClosedLimit THEN
+	                IF #SystemEnable AND (#NextTargetFloor >= 1) AND (#NextTargetFloor <= 5) AND (#NextTargetFloor <> #CurrentFloor) THEN
+	                    #statTargetFloor := #NextTargetFloor;
+	                    #statDirection := #NextDirection;
+	                    #statTimerMs := 0;
+	                    #statState := #STATE_PREPARE_RUN;
+	                ELSE
+	                    #statDirection := 0;
+	                    #statTargetFloor := 0;
+	                    #statTimerMs := 0;
+	                    #statState := #STATE_IDLE;
+	                END_IF;
+	            ELSE
+	                #cmdDoorClose := TRUE;
+	            END_IF;
+	
+	        ELSE
+	            #statState := #STATE_IDLE;
+	            #statDirection := 0;
+	            #statTargetFloor := 0;
+	            #statTimerMs := 0;
+	    END_CASE;
+	END_IF;
+	
+	// =========================================================================
+	// Tier 1 Mandatory Hard Safety Interlocks (specs/state-machine.md Section 3)
+	// =========================================================================
+	// 1. MotorUp & MotorDown strict mutual exclusion
+	IF #cmdMotorUp AND #cmdMotorDown THEN
+	    #cmdMotorUp := FALSE;
+	    #cmdMotorDown := FALSE;
+	    #cmdSpeedHigh := FALSE;
+	    #cmdSpeedLow := FALSE;
+	    #cmdBrakeRelease := FALSE;
+	END_IF;
+	
+	// 2. Travel soft limits [0.0, 12000.0] mm
+	IF #CarPos_mm <= #TRAVEL_MIN_MM THEN
+	    #cmdMotorDown := FALSE;
+	END_IF;
+	IF #CarPos_mm >= #TRAVEL_MAX_MM THEN
+	    #cmdMotorUp := FALSE;
+	END_IF;
+	
+	// 3. Door-closed interlock: never release brake or drive traction unless door is closed
+	IF NOT #DoorClosedLimit THEN
+	    #cmdMotorUp := FALSE;
+	    #cmdMotorDown := FALSE;
+	    #cmdSpeedHigh := FALSE;
+	    #cmdSpeedLow := FALSE;
+	    #cmdBrakeRelease := FALSE;
+	END_IF;
+	
+	// 4. DoorOpenCmd & DoorCloseCmd strict mutual exclusion
+	IF #cmdDoorOpen AND #cmdDoorClose THEN
+	    #cmdDoorClose := FALSE;
+	END_IF;
+	
+	// 5. Never open door while moving, brake released, or outside leveling zone
+	IF #cmdMotorUp OR #cmdMotorDown OR #cmdBrakeRelease OR (NOT #AtLevel) THEN
+	    #cmdDoorOpen := FALSE;
+	END_IF;
+	
+	// Publish outputs
+	#MotorUp := #cmdMotorUp;
+	#MotorDown := #cmdMotorDown;
+	#SpeedHigh := #cmdSpeedHigh;
+	#SpeedLow := #cmdSpeedLow;
+	#BrakeRelease := #cmdBrakeRelease;
+	#DoorOpenCmd := #cmdDoorOpen;
+	#DoorCloseCmd := #cmdDoorClose;
+	#AlarmBuzzer := FALSE;
+	#StateCode := #statState;
+	#ActiveDirection := #statDirection;
+	#ActiveTargetFloor := #statTargetFloor;
+	#IsMoving := (#statState = #STATE_RUN_HIGH) OR (#statState = #STATE_RUN_LOW);
+	#LockTarget := (#statState = #STATE_RUN_LOW) OR (#statState = #STATE_LEVEL_STOP);
+	#ClearFloor := #clrFloor;
+	#ClearCar := #clrCar;
+	#ClearHallUp := #clrUp;
+	#ClearHallDown := #clrDown;
+END_FUNCTION_BLOCK
+

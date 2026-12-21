@@ -1,0 +1,194 @@
+FUNCTION_BLOCK "FB_VirtualShaft"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT 
+      SimResetPulse : Bool;
+      UseExternalSensor : Bool;
+      SimTimeScale : Real;
+      DeltaTicks : Int;
+      MotorUp : Bool;
+      MotorDown : Bool;
+      SpeedHigh : Bool;
+      SpeedLow : Bool;
+      BrakeRelease : Bool;
+      DoorOpenCmd : Bool;
+      DoorCloseCmd : Bool;
+      ActiveTargetFloor : Int;
+      ExtCarPos_mm : Real;
+      ExtDoorOpen_mm : Real;
+   END_VAR
+
+   VAR_OUTPUT 
+      CarPos_mm : Real;
+      DoorOpen_mm : Real;
+      CurrentFloor : Int;
+      AtLevel : Bool;
+      DoorClosedLimit : Bool;
+      DoorOpenedLimit : Bool;
+      UpperLimit : Bool;
+      LowerLimit : Bool;
+      CwtPos_mm : Real;
+      HallDoorOpen_mm : Array[1..5] of Real;
+      SheaveAngle_deg : Real;
+   END_VAR
+
+   VAR 
+      statInitialized : Bool;
+      statCarPos_mm : Real;
+      statDoorOpen_mm : Real;
+   END_VAR
+
+   VAR_TEMP 
+      scale : Real;
+      dt_s : Real;
+      vel_mm_s : Real;
+      prevPos : Real;
+      newPos : Real;
+      targetPos : Real;
+      curPos : Real;
+      curDoor : Real;
+      floorIdx : Int;
+      nearestFloorPos : Real;
+      atLvl : Bool;
+      rawDeg : Real;
+      turns : DInt;
+      modDeg : Real;
+      i : Int;
+   END_VAR
+
+   VAR CONSTANT 
+      TRAVEL_MIN_MM : Real := 0.0;
+      TRAVEL_MAX_MM : Real := 12000.0;
+      FLOOR_HEIGHT_MM : Real := 3000.0;
+      HIGH_SPEED_MM_S : Real := 1000.0;
+      LOW_SPEED_MM_S : Real := 200.0;
+      DOOR_SPEED_MM_S : Real := 300.0;
+      DOOR_CLOSED_MM : Real := 2.0;
+      DOOR_MAX_OPEN_MM : Real := 450.0;
+      DOOR_CLOSED_THRESH_MM : Real := 5.0;
+      DOOR_OPENED_THRESH_MM : Real := 445.0;
+      LEVEL_TOL_MM : Real := 10.0;
+      SHEAVE_RADIUS_MM : Real := 300.0;
+      RAD_TO_DEG : Real := 57.29578;
+      UPPER_LIMIT_MM : Real := 12150.0;
+      LOWER_LIMIT_MM : Real := -150.0;
+   END_VAR
+
+
+BEGIN
+	// First-scan or explicit SimReset initialization (1F closed datum)
+	IF (NOT #statInitialized) OR #SimResetPulse THEN
+	    #statCarPos_mm := #TRAVEL_MIN_MM;
+	    #statDoorOpen_mm := #DOOR_CLOSED_MM;
+	    #statInitialized := TRUE;
+	ELSIF (NOT #UseExternalSensor) AND (#DeltaTicks > 0) THEN
+	    // Clamp simulation time scale to [0.5, 3.0]
+	    #scale := #SimTimeScale;
+	    IF #scale < 0.5 THEN
+	        #scale := 0.5;
+	    ELSIF #scale > 3.0 THEN
+	        #scale := 3.0;
+	    END_IF;
+	
+	    #dt_s := INT_TO_REAL(#DeltaTicks) * 0.1 * #scale;
+	
+	    // Integrate vertical car kinematics
+	    #vel_mm_s := 0.0;
+	    IF #BrakeRelease THEN
+	        IF #SpeedHigh THEN
+	            #vel_mm_s := #HIGH_SPEED_MM_S;
+	        ELSIF #SpeedLow THEN
+	            #vel_mm_s := #LOW_SPEED_MM_S;
+	        END_IF;
+	    END_IF;
+	
+	    #prevPos := #statCarPos_mm;
+	    #newPos := #prevPos;
+	    IF #MotorUp AND NOT #MotorDown THEN
+	        #newPos := #prevPos + (#vel_mm_s * #dt_s);
+	    ELSIF #MotorDown AND NOT #MotorUp THEN
+	        #newPos := #prevPos - (#vel_mm_s * #dt_s);
+	    END_IF;
+	
+	    // Prevent step-size overshoot across target floor during RUN_LOW leveling
+	    IF #SpeedLow AND (#ActiveTargetFloor >= 1) AND (#ActiveTargetFloor <= 5) THEN
+	        #targetPos := INT_TO_REAL(#ActiveTargetFloor - 1) * #FLOOR_HEIGHT_MM;
+	        IF #MotorUp AND (#prevPos <= #targetPos) AND (#newPos >= #targetPos) THEN
+	            #newPos := #targetPos;
+	        ELSIF #MotorDown AND (#prevPos >= #targetPos) AND (#newPos <= #targetPos) THEN
+	            #newPos := #targetPos;
+	        END_IF;
+	    END_IF;
+	
+	    IF #newPos < #TRAVEL_MIN_MM THEN
+	        #newPos := #TRAVEL_MIN_MM;
+	    ELSIF #newPos > #TRAVEL_MAX_MM THEN
+	        #newPos := #TRAVEL_MAX_MM;
+	    END_IF;
+	    #statCarPos_mm := #newPos;
+	
+	    // Integrate door kinematics
+	    IF #DoorOpenCmd AND NOT #DoorCloseCmd THEN
+	        #statDoorOpen_mm := #statDoorOpen_mm + (#DOOR_SPEED_MM_S * #dt_s);
+	    ELSIF #DoorCloseCmd AND NOT #DoorOpenCmd THEN
+	        #statDoorOpen_mm := #statDoorOpen_mm - (#DOOR_SPEED_MM_S * #dt_s);
+	    END_IF;
+	
+	    IF #statDoorOpen_mm < #DOOR_CLOSED_MM THEN
+	        #statDoorOpen_mm := #DOOR_CLOSED_MM;
+	    ELSIF #statDoorOpen_mm > #DOOR_MAX_OPEN_MM THEN
+	        #statDoorOpen_mm := #DOOR_MAX_OPEN_MM;
+	    END_IF;
+	END_IF;
+	
+	// Select active sensor source (internal virtual shaft vs external override)
+	IF #UseExternalSensor THEN
+	    #curPos := #ExtCarPos_mm;
+	    #curDoor := #ExtDoorOpen_mm;
+	    #statCarPos_mm := #curPos;
+	    #statDoorOpen_mm := #curDoor;
+	ELSE
+	    #curPos := #statCarPos_mm;
+	    #curDoor := #statDoorOpen_mm;
+	END_IF;
+	
+	// Derive floor, leveling, and limit signals
+	#floorIdx := REAL_TO_INT(#curPos / #FLOOR_HEIGHT_MM) + 1;
+	IF #floorIdx < 1 THEN
+	    #floorIdx := 1;
+	ELSIF #floorIdx > 5 THEN
+	    #floorIdx := 5;
+	END_IF;
+	
+	#nearestFloorPos := INT_TO_REAL(#floorIdx - 1) * #FLOOR_HEIGHT_MM;
+	#atLvl := ABS(#curPos - #nearestFloorPos) <= #LEVEL_TOL_MM;
+	
+	// Derive traction sheave angle in [0.0, 360.0)
+	#rawDeg := (#curPos / #SHEAVE_RADIUS_MM) * #RAD_TO_DEG;
+	#turns := TRUNC(#rawDeg / 360.0);
+	#modDeg := #rawDeg - (DINT_TO_REAL(#turns) * 360.0);
+	IF #modDeg < 0.0 THEN
+	    #modDeg := #modDeg + 360.0;
+	END_IF;
+	
+	// Publish outputs
+	#CarPos_mm := #curPos;
+	#DoorOpen_mm := #curDoor;
+	#CurrentFloor := #floorIdx;
+	#AtLevel := #atLvl;
+	#DoorClosedLimit := #curDoor <= #DOOR_CLOSED_THRESH_MM;
+	#DoorOpenedLimit := #curDoor >= #DOOR_OPENED_THRESH_MM;
+	#UpperLimit := #curPos >= #UPPER_LIMIT_MM;
+	#LowerLimit := #curPos <= #LOWER_LIMIT_MM;
+	#CwtPos_mm := #TRAVEL_MAX_MM - #curPos;
+	#SheaveAngle_deg := #modDeg;
+	
+	FOR #i := 1 TO 5 DO
+	    IF #atLvl AND (#i = #floorIdx) THEN
+	        #HallDoorOpen_mm[#i] := #curDoor;
+	    ELSE
+	        #HallDoorOpen_mm[#i] := #DOOR_CLOSED_MM;
+	    END_IF;
+	END_FOR;
+END_FUNCTION_BLOCK
+

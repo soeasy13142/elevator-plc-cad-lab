@@ -1,0 +1,20 @@
+DATA_BLOCK "ElevatorRuntime_DB"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR 
+      Initialized : Bool;
+      Tick100msCount : DInt;
+      LastProcessedTick : DInt;
+      PrevSimReset : Bool;
+      ClearFloor : Int;
+      ClearCar : Bool;
+      ClearHallUp : Bool;
+      ClearHallDown : Bool;
+   END_VAR
+
+
+BEGIN
+
+END_DATA_BLOCK
+
