@@ -31,13 +31,20 @@ description: >-
 4. **`AddComponent5` 放置中心与 `Flip` 方向校核**：`AddComponent5(..., X, Y, Z)` 按零件**包围盒中心**放置而非零件原点；创建距离/角度配合后**必须读取 `comp.GetBox(False, False)` 核对世界坐标**以确认 `Flip` 正负向正确。
 5. **Plane-to-Plane 基准面配合优先**：可动机构全部使用组件基准面（`comp.FeatureByName(plane_name).Select2(append, 1)`）建立配合，彻底消除拓扑面命名漂移；距离配合驱动名严格对齐 `specs/dimensions.yaml` 的 `cad_mate_drivers`。
 6. **静默保存用 `SaveAs3`**：`Save3` 需 ByRef 错误/警告参数，无痛静默保存优先用 `model.SaveAs3(path, 0, 1)`（返回 `0` 为成功）。已由打开的装配体引用的零件单独导出前，须先 `sw.ActivateDoc(part_doc.GetTitle)`。
-7. **`GetMotionStudyManager` 强制方法分派**：直接属性访问报 `找不到成员`，须通过底层 `Invoke` 获取：
+7. **`GetMotionStudyManager` 与 `GetFirstDisplayDimension` 强制方法分派**：在拉伸特征上访问 `GetFirstDisplayDimension` 或在扩展对象上访问 `GetMotionStudyManager` 时，晚绑定直接属性访问会报 `找不到成员`，均须通过底层 `Invoke(..., DISPATCH_METHOD, True)` 调用：
    ```python
-   dispid = asm.Extension._oleobj_.GetIDsOfNames("GetMotionStudyManager")
-   msm = win32com.client.Dispatch(
-       asm.Extension._oleobj_.Invoke(dispid, 0, pythoncom.DISPATCH_METHOD, True)
+   dispid = obj._oleobj_.GetIDsOfNames("GetMotionStudyManager")  # 或 "GetFirstDisplayDimension"
+   res = win32com.client.Dispatch(
+       obj._oleobj_.Invoke(dispid, 0, pythoncom.DISPATCH_METHOD, True)
    )
    ```
+8. **新建零件必开 `SketchManager.AddToDB = True`（禁用 GUI 自动捕捉）**：默认 `AddToDB = False` 会让 SolidWorks 自动捕捉引擎吸附精细草图线段（如小尺寸数字笔段、小半径圆弧）导致拓扑变形或拉伸失败；建零件时统一设 `sm.AddToDB = True`、`sm.DisplayWhenAdded = False`，既保几何零畸变又提速 3–5×。
+9. **`FeatureCut4` 默认切除方向与 `MidPlane` 防坑**：`FeatureCut4(..., Dir=False)` 在上视/前视基准面上默认沿 **负法向（`-Y` / `-Z`）** 切除，极易切入空气导致孔洞/门洞未贯通；跨板厚切除统一采用 **`T1 = 6`（`swEndCondMidPlane`）** 以中点对称切除，彻底消除方向翻转隐患。
+10. **视口显示模式、相机矩阵与 Motion 页签隔离**：
+    - `ModelView.DisplayMode = 5` 为带边线上色（`3` 是隐藏线移除 HLR 线框！）；
+    - 调整视角可直接改写现有 `view.Orientation3.ArrayData` 与 `view.Translation3.ArrayData`（绕过 `sw.GetMathUtility` 晚绑定分派坑）；
+    - `MotionStudy.Activate` 会把 UI 切入运动算例页签并锁定 `t=0` 视口，COM 位姿步进与录屏须在模型页签下完成，`Activate` 校验放在最后执行。
+    - 本机 `cmotionsw.dll` 位于 `C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\cmotionsw.dll`。
 
 ## 3. 成型验收与性能门控
 

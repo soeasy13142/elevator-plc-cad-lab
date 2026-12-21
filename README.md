@@ -1,7 +1,7 @@
 # elevator-plc-cad-lab
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Stage: Phase 1 Ready](https://img.shields.io/badge/Stage-Phase%201%20Ready-brightgreen.svg)](./docs/adr/README.md)
+[![Stage: Phase 1 Complete](https://img.shields.io/badge/Stage-Phase%201%20Complete-brightgreen.svg)](./docs/adr/README.md)
 [![Domain: PLC × SolidWorks](https://img.shields.io/badge/Domain-PLC%20%C3%97%20SolidWorks-0A66C2.svg)](#核心架构契约驱动contract-first)
 [![Workflow: AI Agent + MCP](https://img.shields.io/badge/Workflow-AI%20Agent%20%2B%20MCP-6E40C9.svg)](./AGENTS.md)
 
@@ -15,12 +15,13 @@
 
 ## 当前状态
 
-- **阶段**：`Phase 1 进行中（PLC L1 闭环已实机验收，待推进 SolidWorks 1:1 CAD 全装配）`（Phase 0 实机评估与架构拍板详见 [`ADR-0002`](./docs/adr/0002-plc-platform-selection.md) 与 [`ADR-0003`](./docs/adr/0003-solidworks-assembly-and-l2-drive.md)）
-- **核心拍板**：主 PLC 平台锁定 **西门子 TIA Portal V21.1（`S7-1500` `CPU 1511-1 PN` + `SCL`）**；3D 侧锁定 **SolidWorks 2026 1:1 基准面参数化 COM 装配 + L2 纯 COM 实时驱动优先（实测最小探针 `12.94 FPS`，保留 `.glb`/分件 `.STL` 轻量视图退路）**。
+- **阶段**：`Phase 1（L1 闭环）已完成并关闭门控（PLC + SolidWorks CAD 双主线均已实机验收），待启动 Phase 2`（Phase 0 架构拍板详见 [`ADR-0002`](./docs/adr/0002-plc-platform-selection.md) 与 [`ADR-0003`](./docs/adr/0003-solidworks-assembly-and-l2-drive.md)）
+- **核心拍板**：主 PLC 平台锁定 **西门子 TIA Portal V21.1（`S7-1500` `CPU 1511-1 PN` + `SCL`）**；3D 侧锁定 **SolidWorks 2026 1:1 基准面参数化 COM 装配 + L2 纯 COM 实时驱动优先（满配含动态钢丝绳实测 `4.05 FPS` / `246.85 ms`，保留 `.glb` 轻量视图退路）**。
 - **Phase 1 已完成**：
-  - [`specs/`](./specs/README.md) 机电共享契约 `v1.0.0`（`dimensions.yaml`、`io-map.md`、`state-machine.md`）已冻结；
-  - [`plc/`](./plc/README.md) S7-1500 Tier 1 五层全集选 SCL 程序已完成（`DB100` 非优化接口块 + 4 个核心 FB + `OB1`/`OB30`），TIA Portal 原生编译 **`0 Error / 0 Warning`**，在 **`S7-PLCSIM Advanced V9.0`** 上通过 **`TC-01 ~ TC-10` 全部 10 项实机验收**，`DB100` 20 次外部往返读写均值 **`0.18 ms`**（`0/20` 丢包），并导出源码与 `624.7 KB` 精简 `.zap21` 归档。
-- **下一步**：推进 **Phase 1 CAD 主线**——关闭 TIA Portal 切至 SolidWorks 2026，构建 1:1 五层电梯 18 部件参数化装配体，完成关键位姿零干涉核验、50 步满配 COM 帧率压测与 Motion 演示，随后进入 Phase 2 打通 `S7-PLCSIM Advanced ↔ SolidWorks COM` 联合仿真。
+  - [`specs/`](./specs/README.md) 机电共享契约 `v1.0.1`（`dimensions.yaml`、`io-map.md`、`state-machine.md`）已冻结；
+  - [`plc/`](./plc/README.md) S7-1500 Tier 1 五层全集选 SCL 程序已完成（`DB100` 非优化接口块 + 4 个核心 FB + `OB1`/`OB30`），TIA Portal 原生编译 **`0 Error / 0 Warning`**，在 **`S7-PLCSIM Advanced V9.0`** 上通过 **`TC-01 ~ TC-10` 全部 10 项实机验收**，`DB100` 20 次往返读写均值 **`0.18 ms`**（`0/20` 丢包），并导出源码与 `624.7 KB` 精简 `.zap21` 归档；
+  - [`cad/`](./cad/README.md) SolidWorks 2026 1:1 五层电梯 **13 零件 / 21 实例**顶层扁平参数化装配体已完成（T 型导轨、底坑双弹簧缓冲器、永磁蓝主机与 4 槽双轮、中空不锈钢轿厢与 U 型导靴、12 层铸铁对重、分体半透明蓝玻璃双开门、`1F–5F` 门楣数字牌、4 股动态伸缩钢丝绳与机房过绳孔），实机通过 `1F/3F/5F` 世界坐标断言与 **全装配 `0` 干涉** 核验，50 步含动态钢丝绳 `EditRebuild3` 均值 **`246.85 ms`（`4.05 FPS`）** 远超 `500 ms` 门控，原生 `.glb` 导出 `766.7 KB`（`92.7 ms`），已产出 4 张多视角高清图与 `9.0 s` H.264 演示视频并核验 `cmotionsw.dll` Motion 算例。
+- **下一步**：按需启动 **Phase 2（L2 联合仿真与 Tier 2 工业安全补齐）**——搭建 `bridge/` 打通 `S7-PLCSIM Advanced (DB100) ↔ SolidWorks 2026 COM` 实时闭环，并补齐门防夹、超载、消防迫降、急停/检修逻辑。
 
 ---
 
@@ -29,7 +30,7 @@
 | 阶段 | 层级 | 核心目标 | 状态 |
 | --- | --- | --- | --- |
 | **Phase 0** | 评估门控 | 实测对比三菱 GX Works2 (`gxworks-agent`) 与西门子博途 (`tia-portal`) 的 MCP 与仿真读写能力；用最小装配体探针实测 SolidWorks 装配体配合与 COM 刷新性能，并写入 ADR 拍板 | ✅ 已完成（有条件退出） |
-| **Phase 1** | **L1（必做）** | 冻结 `specs/` 机电共享契约（1:1 真实工程比例，层高基准 3000 mm）；实现 **Tier 1 核心全集选** S7-1500 SCL 控制（编译 0 Error + 仿真通过）与 SolidWorks 五层电梯参数化机构装配体及 Motion 演示 | 🚧 进行中（PLC 已闭环，待做 CAD） |
+| **Phase 1** | **L1（必做）** | 冻结 `specs/` 机电共享契约（1:1 真实工程比例，层高基准 3000 mm）；实现 **Tier 1 核心全集选** S7-1500 SCL 控制（编译 0 Error + 仿真通过）与 SolidWorks 五层电梯参数化机构装配体及 Motion 演示 | ✅ 已完成（PLC + CAD 双闭环验收通过） |
 | **Phase 2** | **L2（必做）** | 打通 **PLC 仿真 ↔ 3D 模型联动**（SolidWorks COM 实时/步进优先；若触及性能/阻塞门控则切换为“SolidWorks 导出 3D 网格 + 轻量实时 3D 视图”，SolidWorks 保持 CAD 真源）；同步补齐 **Tier 2 工业安全逻辑**（门防夹、超载、消防迫降、急停/检修） | ⬜ 未开始 |
 | **Phase 3** | **L3（未来计划）** | SolidWorks Simulation 关键部件受力分析与缩比 3D 打印实物化探索 | 🗓️ 未来规划 |
 
@@ -79,13 +80,19 @@ elevator-plc-cad-lab/
 │   ├── src/                   # TIA Portal 原生导出纯文本 .db / .scl 源码（8 份）
 │   ├── archive/               # 精简压缩归档 FiveFloorElevator_S7_1500.zap21 (624.7 KB)
 │   └── scripts/               # python-snap7 自动化 TC-01~TC-10 与 L2 延迟压测脚本
+├── cad/                       # SolidWorks 2026 五层电梯 1:1 装配体与实测验收（L1 已通过）
+│   ├── README.md              # 13 零件说明、零干涉/50 步 COM 压测数据与驱动接口表
+│   ├── parts/                 # 13 个 1:1 参数化 .SLDPRT 零件（全套工业分色与透明玻璃）
+│   ├── assemblies/            # 21 实例顶层扁平装配体 FiveFloorElevator.SLDASM
+│   ├── renders/               # 4 张多视角高清实机渲染图（.mp4 演示视频由脚本本地生成）
+│   └── scripts/               # 构建、零干涉/50 步压测与高清渲染/Motion 演示脚本
 └── docs/
     ├── environment.md         # 桌面软件前置、Python .venv、MCP 接入清单与只读参考边界
     ├── adr/                   # 架构决策记录（ADR-0001 ~ ADR-0003）
     └── eval/                  # Phase 0 实机评估矩阵、压测脚本与 Go/No-Go 记录
 ```
 
-> 规划中的其余下游工程目录（`cad/`、`bridge/`、`sim/`）将在完成对应阶段实机构建与验证后陆续入库，保持主分支始终可复现。
+> 规划中的 Phase 2 联调目录（`bridge/`、`sim/`）将在完成对应阶段实机构建与验证后陆续入库，保持主分支始终可复现。
 
 ---
 
