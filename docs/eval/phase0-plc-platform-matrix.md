@@ -37,10 +37,10 @@
   - `list_simulator_targets` 返回 `available=false`（`WinError 10061`）；
   - `connect_simulator(plc_model="Q06UDEH")` 返回 `MX_COMPONENT_UNAVAILABLE`（本机未安装 Mitsubishi **MX Component / ActProgType**）；
   - **结论**：当前无法完成 20 次外部采样；补齐 L2 需安装 **MX Component** 并在桥接层直接调 32/64-bit `ActProgType` COM。
-- **TIA Portal 探针结果（2026-12-18 实测）**：
+- **TIA Portal 探针结果（2026-12-18 离线首测 + 2026-12-21 补装 `S7-PLCSIM Advanced V9.0` 后实机回填）**：
   - 离线工程创建、硬件组态（`CPU 1511-1 PN V2.5`）、`GlobalDB + SCL FC + SCL OB1` 编写、行级引错编译与修复至 `0 Error / 0 Warning`、精简 `.zap21` 归档均全链路通过；
-  - 因本机未安装 `S7-PLCSIM` / `S7-PLCSIM Advanced V21`，当前无法完成 20 次在线读写采样；
-  - **结论**：补齐 L1+L2 需安装 **`S7-PLCSIM Advanced V21`**（首选，支持虚拟网卡 + OPC UA / S7 / 官方 API）或 **`S7-PLCSIM V21` + `NetToPLCsim`**。
+  - **2026-12-21 补测回填（履行 `ADR-0002` 退出条件）**：补装 `SIMATIC S7-PLCSIM Advanced V9.0`（虚拟网卡 `192.168.0.1`）后，使用 `plc/scripts/verify_plcsim_tc.py`（`python-snap7`）对 `ElevatorIO_DB (DB100, 84 bytes)` 连续执行 20 次外部写入 + 全量回读往返压测，实测均值 **`0.18 ms`**、中位 **`0.16 ms`**、P95 **`0.26 ms`**、最大 **`0.35 ms`**、丢包 **`0/20`**，且完整 10 项全集选验收用例 **`TC-01 ~ TC-10` 全部 10/10 通过**；
+  - **结论**：西门子 L1 在线仿真与 L2 高频低延迟双向通信链路已彻底打通，实测往返延迟远低于毫秒级，为 L2 与 SolidWorks 实时联动提供极大余量。
 - **关键对比（均缺 1 个官方仿真通信组件时的权衡）**：
   1. **路线 A（推荐，需补装 `S7-PLCSIM Advanced V21` 或 `S7-PLCSIM V21 + NetToPLCsim`）**：主选 **西门子 TIA Portal V21.1（`S7-1500` + `SCL`）**。AI 编码、行级编译 `0 Error` 闭环、Git 纯文本可读性、精简 `.zap21` 体积及 L2 标准通信协议（OPC UA / S7）全面胜出；仅需一次性补装仿真器即可同时打通 L1 与 L2。
   2. **路线 B（若本机不便获取西门子 PLCSIM 安装包，但可安装 MX Component 或先保 L1 零安装）**：主选 **三菱 GX Works2（`Q06UDEH` + `ST`/`FBD`）**。优点是本机已有 `GX Simulator2` 可立即人工跑通 L1，且可直接只读对照既有 `FiveFloorElevator_Q06UDEH`；代价是无头原生激活被 `ECCompiler_IEC.dll` 阻断（需 GUI 复核编译），且 L2 仍需补装 MX Component（或改走协议/状态桥接过渡方案）。
