@@ -1,7 +1,7 @@
 # elevator-plc-cad-lab
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Stage: Phase 0 Pending](https://img.shields.io/badge/Stage-Phase%200%20Pending-orange.svg)](./docs/eval/README.md)
+[![Stage: Phase 1 Ready](https://img.shields.io/badge/Stage-Phase%201%20Ready-brightgreen.svg)](./docs/adr/README.md)
 [![Domain: PLC × SolidWorks](https://img.shields.io/badge/Domain-PLC%20%C3%97%20SolidWorks-0A66C2.svg)](#核心架构契约驱动contract-first)
 [![Workflow: AI Agent + MCP](https://img.shields.io/badge/Workflow-AI%20Agent%20%2B%20MCP-6E40C9.svg)](./AGENTS.md)
 
@@ -15,8 +15,9 @@
 
 ## 当前状态
 
-- **阶段**：`Initialized`（仓库骨架、契约规范、多 Agent 治理体系与 Phase 0 评估门控已就绪）
-- **下一步**：执行 **Phase 0 实机可行性评估**（[`docs/eval/README.md`](./docs/eval/README.md)），用实测证据决定主选 PLC 平台（GX Works2 vs 西门子博途）及 L2 联合仿真 3D 驱动架构。
+- **阶段**：`Phase 0 Completed → Phase 1 Ready`（Phase 0 实机评估与架构拍板已完成，详见 [`ADR-0002`](./docs/adr/0002-plc-platform-selection.md) 与 [`ADR-0003`](./docs/adr/0003-solidworks-assembly-and-l2-drive.md)）
+- **核心拍板**：主 PLC 平台锁定 **西门子 TIA Portal V21.1（`S7-1500` `CPU 1511-1 PN` + `SCL`）**；3D 侧锁定 **SolidWorks 2026 1:1 基准面参数化 COM 装配 + L2 纯 COM 实时驱动优先（实测最小探针 `12.94 FPS`，保留 `.glb`/分件 `.STL` 轻量视图退路）**。
+- **下一步**：进入 **Phase 1（L1 闭环）**——冻结 [`specs/`](./specs/README.md) 机电共享契约（`dimensions.yaml`、`io-map.md`、`state-machine.md`），在 `.agents/skills/` 沉淀实测避坑技能，并推进 SolidWorks 1:1 装配体建模与 S7-1500 Tier 1 全集选 SCL 程序（原生 `0 Error` 编译；进入在线仿真验收/L2 前补装 `S7-PLCSIM Advanced V21` 或 `S7-PLCSIM V21 + NetToPLCsim`）。
 
 ---
 
@@ -24,8 +25,8 @@
 
 | 阶段 | 层级 | 核心目标 | 状态 |
 | --- | --- | --- | --- |
-| **Phase 0** | 评估门控 | 实测对比三菱 GX Works2 (`gxworks-agent`) 与西门子博途 (`tia-portal`) 的 MCP 与仿真读写能力；用最小装配体探针实测 SolidWorks 装配体配合与 COM 刷新性能，并写入 ADR 拍板 | ⏳ 待启动 |
-| **Phase 1** | **L1（必做）** | 冻结 `specs/` 机电共享契约（1:1 真实工程比例，层高基准 3000 mm）；实现 **Tier 1 核心全集选** PLC 控制（编译 0 Error + 仿真通过）与 SolidWorks 五层电梯参数化机构装配体及 Motion 演示 | ⬜ 未开始 |
+| **Phase 0** | 评估门控 | 实测对比三菱 GX Works2 (`gxworks-agent`) 与西门子博途 (`tia-portal`) 的 MCP 与仿真读写能力；用最小装配体探针实测 SolidWorks 装配体配合与 COM 刷新性能，并写入 ADR 拍板 | ✅ 已完成（有条件退出） |
+| **Phase 1** | **L1（必做）** | 冻结 `specs/` 机电共享契约（1:1 真实工程比例，层高基准 3000 mm）；实现 **Tier 1 核心全集选** S7-1500 SCL 控制（编译 0 Error + 仿真通过）与 SolidWorks 五层电梯参数化机构装配体及 Motion 演示 | ⏳ 待启动 |
 | **Phase 2** | **L2（必做）** | 打通 **PLC 仿真 ↔ 3D 模型联动**（SolidWorks COM 实时/步进优先；若触及性能/阻塞门控则切换为“SolidWorks 导出 3D 网格 + 轻量实时 3D 视图”，SolidWorks 保持 CAD 真源）；同步补齐 **Tier 2 工业安全逻辑**（门防夹、超载、消防迫降、急停/检修） | ⬜ 未开始 |
 | **Phase 3** | **L3（未来计划）** | SolidWorks Simulation 关键部件受力分析与缩比 3D 打印实物化探索 | 🗓️ 未来规划 |
 

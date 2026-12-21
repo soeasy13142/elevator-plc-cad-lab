@@ -1,6 +1,6 @@
 # Phase 0 实机可行性评估执行计划
 
-> 状态：**已确认，待分步执行**（对齐日期：2026-12-18）
+> 状态：**已完成（已产出 ADR-0002 与 ADR-0003，有条件退出 Phase 0）**（完成日期：2026-12-21）
 > 关联模板：[`phase0-solidworks-sim-feasibility.md`](./phase0-solidworks-sim-feasibility.md)（Eval-02）、[`phase0-plc-platform-matrix.md`](./phase0-plc-platform-matrix.md)（Eval-01）、[`docs/eval/README.md`](./README.md)
 
 本文件将 Phase 0 的目标转化为**可逐项执行的实机探针 Runbook**，明确环境基线、目录隔离、人机协同边界、探针规格、量化门控与 Git 提交拆分。**未完成本计划全部阶段并经用户确认 `ADR-0002` 与 `ADR-0003` 前，不进入 Phase 1 正式建模与 PLC 编码。**

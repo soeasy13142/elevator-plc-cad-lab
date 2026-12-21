@@ -11,3 +11,5 @@
 - 建立架构决策记录机制（`docs/adr/`）并落地 `ADR-0001`（项目定位、L1/L2/L3 目标层级与架构边界）。
 - 创建 Phase 0 可行性评估与退出门控框架（`docs/eval/`：GX Works2 vs TIA Portal 评估矩阵与 SolidWorks 装配/COM 联动评估模板）。
 - 补齐 GitHub 社区规范与模板（`CONTRIBUTING.md`、`.github/` Issue 与 PR 模板）。
+- 制定并完成 Phase 0 实机评估（`Eval-01`、`Eval-02` 及 SolidWorks 1:1 探针/50 步 COM 压测脚本，实测 `EditRebuild3` 达 `12.94 FPS`、TIA Portal V21.1 SCL 编译 `0 Error / 0 Warning` 闭环）。
+- 落地 [`ADR-0002`](./docs/adr/0002-plc-platform-selection.md)（主选西门子 TIA Portal V21.1 `S7-1500` + `SCL` 与 L1/L2 仿真补装衔接策略）与 [`ADR-0003`](./docs/adr/0003-solidworks-assembly-and-l2-drive.md)（SolidWorks 1:1 基准面参数化 COM 装配与 L2 纯 COM 实时驱动路线），有条件退出 Phase 0。
