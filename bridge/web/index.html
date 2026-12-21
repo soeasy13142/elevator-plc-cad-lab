@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>五层电梯 L2 联合仿真控制台 · S7-1500 × SolidWorks 2026</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- 顶部工业通信与桥接状态栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="siemens-bar" aria-hidden="true"></span>
+      <div>
+        <h1>五层电梯 L2 联合仿真控制台</h1>
+        <p class="subtitle">S7-1500 (DB100 · 84 B) ↔ SolidWorks 2026 COM 1:1 实时联动</p>
+      </div>
+    </div>
+
+    <div class="status-strip">
+      <div class="stat-pill" id="pillPlc">
+        <span class="dot" id="dotPlc"></span>
+        <div>
+          <div class="pill-title" id="lblPlcMode">PLC 连接中</div>
+          <div class="pill-sub" id="lblPlcMeta">RTT -- ms · HB --</div>
+        </div>
+      </div>
+
+      <div class="stat-pill" id="pillSw">
+        <span class="dot" id="dotSw"></span>
+        <div>
+          <div class="pill-title" id="lblSwMode">SolidWorks 未启用</div>
+          <div class="pill-sub" id="lblSwMeta">-- FPS · -- ms</div>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <button class="mini-btn" id="btnSwRopes" title="切换 SolidWorks 动态钢丝绳（抑制可提升帧率）">钢丝绳: 开</button>
+        <button class="mini-btn" id="btnSwPause" title="暂停向 SolidWorks 发送位姿，便于自由旋转检查模型">暂停 SW</button>
+      </div>
+
+      <div class="scale-box" title="虚拟井道仿真倍速 (Cmd.SimTimeScale)">
+        <label for="rngScale">倍速 <strong id="lblScale">1.0x</strong></label>
+        <input type="range" id="rngScale" min="0.5" max="3.0" step="0.5" value="1.0" />
+      </div>
+
+      <button class="reset-btn" id="btnSimReset" title="复位至 1F 平层关门待机，清除所有呼梯与安全开关">
+        复位回 1F
+      </button>
+    </div>
+  </header>
+
+  <!-- 主三栏工业调试工作台 -->
+  <main class="workbench">
+    <!-- 左栏：实时 2D 井道运动剖面（1:1 尺寸比例映射） -->
+    <section class="panel shaft-panel">
+      <div class="panel-head">
+        <h2>井道实时剖面（1:1 标高）</h2>
+        <span class="state-badge" id="badgeState">IDLE · 待机停层</span>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="shaftCanvas"></canvas>
+      </div>
+      <div class="kinematics-bar">
+        <div class="kin-item">
+          <span>轿厢标高</span>
+          <strong id="valCarPos">0.0 mm</strong>
+        </div>
+        <div class="kin-item">
+          <span>对重标高</span>
+          <strong id="valCwtPos">12000.0 mm</strong>
+        </div>
+        <div class="kin-item">
+          <span>轿门开度</span>
+          <strong id="valDoorOpen">2.0 mm</strong>
+        </div>
+        <div class="kin-item">
+          <span>曳引轮角</span>
+          <strong id="valSheaveAng">0.0°</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- 中栏：轿内操纵箱 (COP) + 五层厅外呼梯盒 (LOP) -->
+    <section class="center-col">
+      <!-- 轿内操纵箱 COP（拉丝不锈钢面板 + 嵌入式 LED 显屏） -->
+      <div class="panel cop-panel">
+        <div class="panel-head cop-head">
+          <h2>轿内操纵箱 (COP)</h2>
+          <span class="meta-chip" id="lblTargetFloor">目标: 无</span>
+        </div>
+
+        <div class="cop-body">
+          <!-- 嵌入式深炭 LED CPI 楼层方向显屏 -->
+          <div class="cpi-screen" id="cpiScreen">
+            <div class="cpi-arrows">
+              <span class="arrow" id="arrUp">▲</span>
+              <span class="arrow" id="arrDown">▼</span>
+            </div>
+            <div class="cpi-floor" id="cpiFloor">1F</div>
+            <div class="cpi-meta">
+              <div class="cpi-state" id="cpiState">IDLE</div>
+              <div class="cpi-flags">
+                <span class="flag-led" id="ledOverload">超载 OVERLOAD</span>
+                <span class="flag-led" id="ledBuzzer">蜂鸣 ALARM</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 1F-5F 轿内选层亮灯按键（按实际 PLC CarCallLamp 点亮） -->
+          <div class="cop-floors" id="copFloors">
+            <button class="call-btn" data-call-kind="car" data-floor="5"><span>5</span></button>
+            <button class="call-btn" data-call-kind="car" data-floor="4"><span>4</span></button>
+            <button class="call-btn" data-call-kind="car" data-floor="3"><span>3</span></button>
+            <button class="call-btn" data-call-kind="car" data-floor="2"><span>2</span></button>
+            <button class="call-btn" data-call-kind="car" data-floor="1"><span>1</span></button>
+          </div>
+
+          <!-- 开关门按住/点按按钮 + 红色蘑菇头急停 -->
+          <div class="cop-bottom-row">
+            <button class="door-btn" id="btnDoorOpen" title="按住或点击触发开门/延长保持">
+              <span class="door-icon">◄►</span>
+              <span>开门</span>
+            </button>
+            <button class="door-btn" id="btnDoorClose" title="按住或点击提前关门">
+              <span class="door-icon">►◄</span>
+              <span>关门</span>
+            </button>
+            <button class="estop-mushroom" id="btnEstopCop" title="急停按钮（轿内/轿顶/底坑三处联动，锁存 FAULT_ESTOP 99）">
+              <span class="estop-cap">急停</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 五层厅外呼梯盒 LOP（1F单上 / 2F-4F双键 / 5F单下） -->
+      <div class="panel lop-panel">
+        <div class="panel-head">
+          <h2>五层厅外呼梯盒 (LOP)</h2>
+          <span class="meta-chip">1F单上 · 2–4F双键 · 5F单下</span>
+        </div>
+        <div class="lop-grid">
+          <div class="lop-row" data-floor="5">
+            <div class="lop-floor-tag">5F <small>12000 mm</small></div>
+            <div class="lop-door-bar"><div class="lop-door-fill" id="hallDoorBar5"></div></div>
+            <div class="lop-btns">
+              <span class="btn-spacer" aria-hidden="true"></span>
+              <button class="hall-btn" data-call-kind="hall_down" data-floor="5" title="5F 下行呼梯">▼</button>
+            </div>
+          </div>
+          <div class="lop-row" data-floor="4">
+            <div class="lop-floor-tag">4F <small>9000 mm</small></div>
+            <div class="lop-door-bar"><div class="lop-door-fill" id="hallDoorBar4"></div></div>
+            <div class="lop-btns">
+              <button class="hall-btn" data-call-kind="hall_up" data-floor="4" title="4F 上行呼梯">▲</button>
+              <button class="hall-btn" data-call-kind="hall_down" data-floor="4" title="4F 下行呼梯">▼</button>
+            </div>
+          </div>
+          <div class="lop-row" data-floor="3">
+            <div class="lop-floor-tag">3F <small>6000 mm</small></div>
+            <div class="lop-door-bar"><div class="lop-door-fill" id="hallDoorBar3"></div></div>
+            <div class="lop-btns">
+              <button class="hall-btn" data-call-kind="hall_up" data-floor="3" title="3F 上行呼梯">▲</button>
+              <button class="hall-btn" data-call-kind="hall_down" data-floor="3" title="3F 下行呼梯">▼</button>
+            </div>
+          </div>
+          <div class="lop-row" data-floor="2">
+            <div class="lop-floor-tag">2F <small>3000 mm</small></div>
+            <div class="lop-door-bar"><div class="lop-door-fill" id="hallDoorBar2"></div></div>
+            <div class="lop-btns">
+              <button class="hall-btn" data-call-kind="hall_up" data-floor="2" title="2F 上行呼梯">▲</button>
+              <button class="hall-btn" data-call-kind="hall_down" data-floor="2" title="2F 下行呼梯">▼</button>
+            </div>
+          </div>
+          <div class="lop-row" data-floor="1">
+            <div class="lop-floor-tag">1F <small>0 mm</small></div>
+            <div class="lop-door-bar"><div class="lop-door-fill" id="hallDoorBar1"></div></div>
+            <div class="lop-btns">
+              <button class="hall-btn" data-call-kind="hall_up" data-floor="1" title="1F 上行呼梯">▲</button>
+              <span class="btn-spacer" aria-hidden="true"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右栏：Tier 2 安全/检修操作台 + 执行器与实时日志 -->
+    <section class="right-col">
+      <!-- 1. 轿顶检修盒（安全黄） + 1F 红色消防迫降盒 -->
+      <div class="safety-top-grid">
+        <div class="panel inspect-box">
+          <div class="inspect-stripe">
+            <h2>轿顶检修盒</h2>
+            <button class="toggle-chip" id="btnInspectMode">正常模式</button>
+          </div>
+          <div class="inspect-body">
+            <button class="jog-btn" id="btnJogUp" disabled>▲ 上行点动<small>按住 200mm/s</small></button>
+            <button class="jog-btn" id="btnJogDown" disabled>▼ 下行点动<small>按住 200mm/s</small></button>
+          </div>
+        </div>
+
+        <div class="panel fire-box">
+          <div class="fire-head">
+            <h2>1F 消防迫降盒</h2>
+            <span class="glass-tag" id="lblFireGlass">保护罩闭合</span>
+          </div>
+          <div class="fire-body">
+            <button class="fire-toggle" id="btnFireRecall">启动消防迫降</button>
+            <p class="box-note">清空呼梯，平稳换向直驶 1F 开门待命</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 门防夹、超载、急停复位与越程极限故障注入 -->
+      <div class="panel safety-controls">
+        <div class="panel-head">
+          <h2>安全保护、复位与故障注入</h2>
+          <button class="toggle-chip on" id="btnSysEnable">系统使能: 开</button>
+        </div>
+
+        <div class="safety-grid">
+          <div class="safety-item">
+            <div class="item-label">光幕门防夹 (DoorSafetyEdge)</div>
+            <div class="item-actions">
+              <button class="act-btn" id="btnSafetyPulse">触发 1.2s</button>
+              <button class="toggle-chip" id="btnSafetyHold">持续遮挡</button>
+            </div>
+          </div>
+
+          <div class="safety-item">
+            <div class="item-label">轿厢超载 (Overload)</div>
+            <div class="item-actions">
+              <button class="toggle-chip" id="btnOverload">正常载重</button>
+            </div>
+          </div>
+
+          <div class="safety-item">
+            <div class="item-label">急停链 (轿内/轿顶/底坑) 与复位</div>
+            <div class="item-actions">
+              <button class="toggle-chip danger-chip" id="btnEstopAux">急停: 释放</button>
+              <button class="act-btn primary-act" id="btnFaultReset">故障人工复位</button>
+            </div>
+          </div>
+
+          <div class="safety-item">
+            <div class="item-label">上下越程极限注入 (TC-15)</div>
+            <div class="item-actions">
+              <button class="act-btn warn-act" id="btnOverUpper">上极限 +12200</button>
+              <button class="act-btn warn-act" id="btnOverLower">下极限 -200</button>
+              <button class="act-btn" id="btnOverClear">恢复传感器</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. PLC 执行器/传感器 LED 与实时事件日志 -->
+      <div class="panel telemetry-panel">
+        <div class="panel-head">
+          <h2>执行器与传感器状态</h2>
+          <span class="meta-chip" id="lblInterlock">硬互锁: 0 违规</span>
+        </div>
+
+        <div class="led-matrix" id="ledMatrix">
+          <span class="led-chip" data-led="motor_up">MotorUp</span>
+          <span class="led-chip" data-led="motor_down">MotorDown</span>
+          <span class="led-chip" data-led="speed_high">SpeedHigh</span>
+          <span class="led-chip" data-led="speed_low">SpeedLow</span>
+          <span class="led-chip" data-led="brake_release">BrakeRel</span>
+          <span class="led-chip" data-led="door_open_cmd">DoorOpen</span>
+          <span class="led-chip" data-led="door_close_cmd">DoorClose</span>
+          <span class="led-chip" data-led="at_level">AtLevel</span>
+          <span class="led-chip" data-led="door_closed_limit">DoorClosed</span>
+          <span class="led-chip" data-led="door_opened_limit">DoorOpened</span>
+          <span class="led-chip danger-led" data-led="upper_limit">UpperLim</span>
+          <span class="led-chip danger-led" data-led="lower_limit">LowerLim</span>
+        </div>
+
+        <div class="event-log-wrap">
+          <div class="log-title">联调事件日志</div>
+          <ul class="event-log" id="eventLog"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
