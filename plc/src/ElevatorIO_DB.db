@@ -18,6 +18,9 @@ NON_RETAIN
          FireRecall : Bool;
          EmergencyStop : Bool;
          InspectionMode : Bool;
+         InspectionUp : Bool;
+         InspectionDown : Bool;
+         FaultReset : Bool;
       END_STRUCT;
       SimSensor : Struct
          CarPos_mm : Real;

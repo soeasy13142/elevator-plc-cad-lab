@@ -8,22 +8,22 @@
 - **仓库外工程目录**：`C:\Users\V_qiz\Downloads\elevator-tia-workspace\FiveFloorElevator_S7_1500\`（解压工程含编译缓存，不入库）
 - **编译状态**：TIA Portal 原生 `compile_check(plcName="PLC_1")` 实测 **`overallState: Success`、`0 Error / 0 Warning`**
 - **在线仿真验收（2026-12-21，`S7-PLCSIM Advanced V9.0` + `python-snap7`）**：
-  - `DB100` 20 次外部往返读写基准：均值 **`0.18 ms`**（中位 `0.16 ms`、P95 `0.26 ms`、最大 `0.35 ms`、丢包 **`0/20`**）；
-  - Tier 1 验收矩阵 **`TC-01 ~ TC-10` 全部 10/10 通过**（全集选顺向截梯、逆向跳过与顶底换向、动态可停/过近插梯、关门重开、5 条硬互锁连续断言、对重/曳引轮运动学一致性、行驶中急复位回 1F）。
+  - `DB100`（`v1.1.0`，保持 `84 B` 零破坏性兼容）20 次外部往返读写基准：均值 **`0.26 ms`**（中位 `0.22 ms`、P95 `0.42 ms`、最大 `0.48 ms`、丢包 **`0/20`**）；
+  - **Tier 1 + Tier 2 验收矩阵 `TC-01 ~ TC-16` 全部 16/16 通过**：全集选顺向截梯、逆向跳过与顶底换向、动态可停/过近插梯、关门重开、5 条硬互锁连续断言、对重/曳引轮运动学一致性、行驶中急复位回 1F、**门防夹光幕重开与保持（`TC-11`）、超载保持与蜂鸣报警（`TC-12`）、消防迫降安全换向直驶 1F 开门待命（`TC-13`）、急停锁止与 `FaultReset` 人工复位（`TC-14`）、上/下越程极限保护锁存（`TC-15`）、检修模式屏蔽自动与互斥低速点动（`TC-16`）**。
 
 ## 目录结构与程序块清单
 
 - `src/`：由 TIA Portal V21.1 原生导出的纯文本 `.db` / `.scl` 源码：
   - [`ElevatorIO_DB.db`](./src/ElevatorIO_DB.db)（固定编号 **`DB100`**，非优化 `Standard` 布局）：唯一机电共享接口数据块（`Cmd` / `SimSensor` / `Actuator` / `Telemetry`）
-  - [`ElevatorRuntime_DB.db`](./src/ElevatorRuntime_DB.db)（`DB2`）：`OB30` → `OB1` 确定性 `100 ms` 节拍桥接与消号脉冲中转
+  - [`ElevatorRuntime_DB.db`](./src/ElevatorRuntime_DB.db)（`DB2`）：`OB30` → `OB1` 确定性 `100 ms` 节拍桥接、`SimReset`/`FaultReset` 上升沿缓存与消号脉冲中转
   - [`FB_CallQueue.scl`](./src/FB_CallQueue.scl)（`FB1`，实例 `DB_CallQueue`）：5 层内呼/外呼上升沿锁存、边界防护（忽略 `HallUp[5]` / `HallDown[1]`）、本层呼梯直开门脉冲与停层消号
   - [`FB_Dispatcher.scl`](./src/FB_Dispatcher.scl)（`FB2`，实例 `DB_Dispatcher`）：全集选（Full Collective）方向与目标调度器，支持顺向截梯、顶底换向、动态可停靠插梯（`>= 400 mm` 减速距校验）及防 `RUN_HIGH→RUN_LOW` 切档漏停
-  - [`FB_ElevatorFSM.scl`](./src/FB_ElevatorFSM.scl)（`FB3`，实例 `DB_ElevatorFSM`）：主状态机（`StateCode 0..70`）与 5 条无条件 Tier 1 安全硬互锁
+  - [`FB_ElevatorFSM.scl`](./src/FB_ElevatorFSM.scl)（`FB3`，实例 `DB_ElevatorFSM`）：主状态机（Tier 1 `0..70` + Tier 2 `90 INSPECTION` / `95 FIRE_RECALL` / `99 FAULT_ESTOP`）、防夹/超载/越程优先级仲裁与 5 条无条件安全硬互锁
   - [`FB_VirtualShaft.scl`](./src/FB_VirtualShaft.scl)（`FB4`，实例 `DB_VirtualShaft`）：1:1 虚拟井道运动学积分（高速 `1000 mm/s`、平层 `200 mm/s`、门速 `300 mm/s`、平层防过冲捕获）及对重/曳引轮遥测计算
-  - [`Main.scl`](./src/Main.scl)（`OB1`）：主循环按 `VirtualShaft → CallQueue → Dispatcher → ElevatorFSM` 顺序调度并维护 `Telemetry.Heartbeat`
+  - [`Main.scl`](./src/Main.scl)（`OB1`）：主循环按 `VirtualShaft → CallQueue → Dispatcher → ElevatorFSM` 顺序调度，在故障/检修/消防态自动清空并屏蔽常规呼梯并维护 `Telemetry.Heartbeat`
   - [`Cyclic_100ms.scl`](./src/Cyclic_100ms.scl)（`OB30`，`CyclicInterrupt` `100 ms`）：确定性 `100 ms` 仿真节拍发生器
-- `archive/`：TIA Portal 精简归档包（`DiscardRestorableDataAndCompressed`，`.zap21` / `.zap21_1`）
-- `scripts/verify_plcsim_tc.py`：基于 `python-snap7` 直连 `S7-PLCSIM Advanced V9.0`（`DB100`）自动执行 `TC-01 ~ TC-10` 验收与 20 次往返延迟采样基准
+- `archive/`：TIA Portal 精简归档包（`DiscardRestorableDataAndCompressed`，`FiveFloorElevator_S7_1500.zap21`，`683.6 KB`）
+- `scripts/verify_plcsim_tc.py`：基于 `python-snap7` 直连 `S7-PLCSIM Advanced V9.0`（`DB100`）自动执行 `TC-01 ~ TC-16` 全量验收与 20 次往返延迟采样基准
 
 ## `ElevatorIO_DB`（`DB100`，`Standard` 非优化）字节偏移表
 
@@ -34,7 +34,8 @@
 | `Cmd` | `Cmd.HallDown[1..5]` | `Array[1..5] of Bool` | `4.0 .. 4.4` | 2 B（对齐） |
 | `Cmd` | `Cmd.DoorOpenBtn` / `DoorCloseBtn` / `SystemEnable` / `SimReset` | `Bool × 4` | `6.0 .. 6.3` | 2 B（对齐） |
 | `Cmd` | `Cmd.SimTimeScale` | `Real` | `8.0` | 4 B |
-| `Cmd` | `Cmd.UseExternalSensor` .. `InspectionMode` | `Bool × 6` | `12.0 .. 12.5` | 2 B（对齐） |
+| `Cmd` | `Cmd.UseExternalSensor` .. `InspectionDown` | `Bool × 8` | `12.0 .. 12.7` | 1 B |
+| `Cmd` | `Cmd.FaultReset` | `Bool` | `13.0` | 1 B（共 2 B 对齐） |
 | `SimSensor` | `SimSensor.CarPos_mm` | `Real` | `14.0` | 4 B |
 | `SimSensor` | `SimSensor.DoorOpen_mm` | `Real` | `18.0` | 4 B |
 | `SimSensor` | `SimSensor.CurrentFloor` | `Int` | `22.0` | 2 B |

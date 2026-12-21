@@ -17,6 +17,16 @@ VERSION : 0.1
       HasCallAbove : Bool;
       HasCallBelow : Bool;
       DeltaSimMs : DInt;
+      DoorSafetyEdge : Bool;
+      Overload : Bool;
+      FireRecall : Bool;
+      EmergencyStop : Bool;
+      InspectionMode : Bool;
+      InspectionUp : Bool;
+      InspectionDown : Bool;
+      FaultResetPulse : Bool;
+      UpperLimit : Bool;
+      LowerLimit : Bool;
    END_VAR
 
    VAR_OUTPUT 
@@ -44,12 +54,15 @@ VERSION : 0.1
       statDirection : Int;
       statTargetFloor : Int;
       statTimerMs : DInt;
+      statFireSubState : Int;
    END_VAR
 
    VAR_TEMP 
       targetPos : Real;
       distToTarget : Real;
       reachedTarget : Bool;
+      faultActive : Bool;
+      atFloorOverload : Bool;
       cmdMotorUp : Bool;
       cmdMotorDown : Bool;
       cmdSpeedHigh : Bool;
@@ -57,6 +70,7 @@ VERSION : 0.1
       cmdBrakeRelease : Bool;
       cmdDoorOpen : Bool;
       cmdDoorClose : Bool;
+      cmdAlarmBuzzer : Bool;
       clrFloor : Int;
       clrCar : Bool;
       clrUp : Bool;
@@ -72,6 +86,16 @@ VERSION : 0.1
       STATE_DOOR_OPENING : Int := 50;
       STATE_DOOR_HOLD : Int := 60;
       STATE_DOOR_CLOSING : Int := 70;
+      STATE_INSPECTION : Int := 90;
+      STATE_FIRE_RECALL : Int := 95;
+      STATE_FAULT_ESTOP : Int := 99;
+      FIRE_STOP_STABILIZE : Int := 0;
+      FIRE_DOOR_CLOSING : Int := 1;
+      FIRE_PREPARE_DOWN : Int := 2;
+      FIRE_RUN_HIGH : Int := 3;
+      FIRE_RUN_LOW : Int := 4;
+      FIRE_LEVEL_STOP_1F : Int := 5;
+      FIRE_OPEN_HOLD_1F : Int := 6;
       FLOOR_HEIGHT_MM : Real := 3000.0;
       TRAVEL_MIN_MM : Real := 0.0;
       TRAVEL_MAX_MM : Real := 12000.0;
@@ -91,21 +115,227 @@ BEGIN
 	#cmdBrakeRelease := FALSE;
 	#cmdDoorOpen := FALSE;
 	#cmdDoorClose := FALSE;
+	#cmdAlarmBuzzer := FALSE;
 	#clrFloor := 0;
 	#clrCar := FALSE;
 	#clrUp := FALSE;
 	#clrDown := FALSE;
 	
+	#faultActive := #EmergencyStop OR #UpperLimit OR #LowerLimit;
+	#atFloorOverload := #Overload AND #AtLevel;
+	
+	// =========================================================================
+	// Priority 0: Simulation Harness Hard Reset (SimResetPulse)
+	// =========================================================================
 	IF #SimResetPulse THEN
 	    #statState := #STATE_IDLE;
 	    #statDirection := 0;
 	    #statTargetFloor := 0;
 	    #statTimerMs := 0;
+	    #statFireSubState := #FIRE_STOP_STABILIZE;
+	
+	// =========================================================================
+	// Priority 1: Emergency Stop & Overtravel Limits -> Latched FAULT_ESTOP (99)
+	// =========================================================================
+	ELSIF #faultActive OR (#statState = #STATE_FAULT_ESTOP) THEN
+	    IF #faultActive THEN
+	        #statState := #STATE_FAULT_ESTOP;
+	        #statDirection := 0;
+	        #statTargetFloor := 0;
+	        #statTimerMs := 0;
+	        #statFireSubState := #FIRE_STOP_STABILIZE;
+	        #cmdAlarmBuzzer := TRUE;
+	    ELSIF #FaultResetPulse THEN
+	        #statState := #STATE_IDLE;
+	        #statDirection := 0;
+	        #statTargetFloor := 0;
+	        #statTimerMs := 0;
+	        #statFireSubState := #FIRE_STOP_STABILIZE;
+	        #cmdAlarmBuzzer := FALSE;
+	    ELSE
+	        #cmdAlarmBuzzer := TRUE;
+	    END_IF;
+	
+	// =========================================================================
+	// Priority 2: Inspection Mode (90) - Inhibits Auto Dispatch, Low-Speed Jog
+	// =========================================================================
+	ELSIF #InspectionMode THEN
+	    IF #statState <> #STATE_INSPECTION THEN
+	        #statState := #STATE_INSPECTION;
+	        #statDirection := 0;
+	        #statTargetFloor := 0;
+	        #statTimerMs := 0;
+	        #statFireSubState := #FIRE_STOP_STABILIZE;
+	    END_IF;
+	
+	    #statTargetFloor := 0;
+	    IF NOT #DoorClosedLimit THEN
+	        #statDirection := 0;
+	        IF #DoorCloseBtn THEN
+	            #cmdDoorClose := TRUE;
+	        END_IF;
+	    ELSIF #InspectionUp AND (NOT #InspectionDown) AND (#CarPos_mm < #TRAVEL_MAX_MM) THEN
+	        #statDirection := 1;
+	        #cmdBrakeRelease := TRUE;
+	        #cmdMotorUp := TRUE;
+	        #cmdSpeedLow := TRUE;
+	    ELSIF #InspectionDown AND (NOT #InspectionUp) AND (#CarPos_mm > #TRAVEL_MIN_MM) THEN
+	        #statDirection := -1;
+	        #cmdBrakeRelease := TRUE;
+	        #cmdMotorDown := TRUE;
+	        #cmdSpeedLow := TRUE;
+	    ELSE
+	        #statDirection := 0;
+	    END_IF;
+	
+	// =========================================================================
+	// Priority 3: Fire Recall (95) - Express Return to 1F & Hold Doors Open
+	// =========================================================================
+	ELSIF #FireRecall THEN
+	    IF #statState <> #STATE_FIRE_RECALL THEN
+	        #statTimerMs := 0;
+	        IF (#statState = #STATE_RUN_HIGH) OR (#statState = #STATE_RUN_LOW) OR (#statState = #STATE_PREPARE_RUN) THEN
+	            // Safely engage brake before reversing or descending
+	            #statDirection := 0;
+	            #statTargetFloor := 1;
+	            #statFireSubState := #FIRE_STOP_STABILIZE;
+	        ELSIF (#CurrentFloor = 1) AND #AtLevel THEN
+	            #statDirection := 0;
+	            #statTargetFloor := 0;
+	            #statFireSubState := #FIRE_OPEN_HOLD_1F;
+	        ELSIF NOT #DoorClosedLimit THEN
+	            #statDirection := 0;
+	            #statTargetFloor := 1;
+	            #statFireSubState := #FIRE_DOOR_CLOSING;
+	        ELSE
+	            #statDirection := -1;
+	            #statTargetFloor := 1;
+	            #statFireSubState := #FIRE_PREPARE_DOWN;
+	        END_IF;
+	        #statState := #STATE_FIRE_RECALL;
+	    END_IF;
+	
+	    CASE #statFireSubState OF
+	        #FIRE_STOP_STABILIZE:
+	            #statDirection := 0;
+	            #statTimerMs := #statTimerMs + #DeltaSimMs;
+	            IF #statTimerMs >= #BRAKE_DELAY_MS THEN
+	                #statTimerMs := 0;
+	                IF (#CurrentFloor = 1) AND #AtLevel THEN
+	                    #statTargetFloor := 0;
+	                    #statFireSubState := #FIRE_OPEN_HOLD_1F;
+	                ELSIF NOT #DoorClosedLimit THEN
+	                    #statTargetFloor := 1;
+	                    #statFireSubState := #FIRE_DOOR_CLOSING;
+	                ELSE
+	                    #statDirection := -1;
+	                    #statTargetFloor := 1;
+	                    #statFireSubState := #FIRE_PREPARE_DOWN;
+	                END_IF;
+	            END_IF;
+	
+	        #FIRE_DOOR_CLOSING:
+	            #statDirection := 0;
+	            IF #DoorClosedLimit THEN
+	                #statTimerMs := 0;
+	                IF (#CurrentFloor = 1) AND #AtLevel THEN
+	                    #statTargetFloor := 0;
+	                    #statFireSubState := #FIRE_OPEN_HOLD_1F;
+	                ELSE
+	                    #statDirection := -1;
+	                    #statTargetFloor := 1;
+	                    #statFireSubState := #FIRE_PREPARE_DOWN;
+	                END_IF;
+	            ELSE
+	                #cmdDoorClose := TRUE;
+	            END_IF;
+	
+	        #FIRE_PREPARE_DOWN:
+	            IF NOT #DoorClosedLimit THEN
+	                #statTimerMs := 0;
+	                #statFireSubState := #FIRE_DOOR_CLOSING;
+	            ELSIF (#CurrentFloor = 1) AND #AtLevel THEN
+	                #statTimerMs := 0;
+	                #statDirection := 0;
+	                #statTargetFloor := 0;
+	                #statFireSubState := #FIRE_OPEN_HOLD_1F;
+	            ELSE
+	                #statDirection := -1;
+	                #statTargetFloor := 1;
+	                #cmdBrakeRelease := TRUE;
+	                #cmdMotorDown := TRUE;
+	                #statTimerMs := #statTimerMs + #DeltaSimMs;
+	                IF #statTimerMs >= #BRAKE_DELAY_MS THEN
+	                    #statTimerMs := 0;
+	                    IF #CarPos_mm > #DECEL_DIST_MM THEN
+	                        #statFireSubState := #FIRE_RUN_HIGH;
+	                    ELSE
+	                        #statFireSubState := #FIRE_RUN_LOW;
+	                    END_IF;
+	                END_IF;
+	            END_IF;
+	
+	        #FIRE_RUN_HIGH:
+	            #statDirection := -1;
+	            #statTargetFloor := 1;
+	            IF #CarPos_mm <= #DECEL_DIST_MM THEN
+	                #statFireSubState := #FIRE_RUN_LOW;
+	                #cmdBrakeRelease := TRUE;
+	                #cmdMotorDown := TRUE;
+	                #cmdSpeedLow := TRUE;
+	            ELSE
+	                #cmdBrakeRelease := TRUE;
+	                #cmdMotorDown := TRUE;
+	                #cmdSpeedHigh := TRUE;
+	            END_IF;
+	
+	        #FIRE_RUN_LOW:
+	            #statDirection := -1;
+	            #statTargetFloor := 1;
+	            IF #CarPos_mm <= #LEVEL_TOL_MM THEN
+	                #statTimerMs := 0;
+	                #statFireSubState := #FIRE_LEVEL_STOP_1F;
+	            ELSE
+	                #cmdBrakeRelease := TRUE;
+	                #cmdMotorDown := TRUE;
+	                #cmdSpeedLow := TRUE;
+	            END_IF;
+	
+	        #FIRE_LEVEL_STOP_1F:
+	            #statDirection := 0;
+	            #statTargetFloor := 0;
+	            #statTimerMs := #statTimerMs + #DeltaSimMs;
+	            IF #statTimerMs >= #BRAKE_DELAY_MS THEN
+	                #statTimerMs := 0;
+	                #statFireSubState := #FIRE_OPEN_HOLD_1F;
+	            END_IF;
+	
+	        #FIRE_OPEN_HOLD_1F:
+	            #statDirection := 0;
+	            #statTargetFloor := 0;
+	            IF NOT #DoorOpenedLimit THEN
+	                #cmdDoorOpen := TRUE;
+	            END_IF;
+	
+	        ELSE
+	            #statFireSubState := #FIRE_STOP_STABILIZE;
+	    END_CASE;
+	
+	// =========================================================================
+	// Priority 4 & 5: Normal Full-Collective Operation (with Overload & SafetyEdge)
+	// =========================================================================
 	ELSE
 	    CASE #statState OF
 	        #STATE_IDLE:
 	            #statTimerMs := 0;
-	            IF #SystemEnable THEN
+	            IF #atFloorOverload THEN
+	                #cmdAlarmBuzzer := TRUE;
+	                IF NOT #DoorOpenedLimit THEN
+	                    #statState := #STATE_DOOR_OPENING;
+	                ELSE
+	                    #statState := #STATE_DOOR_HOLD;
+	                END_IF;
+	            ELSIF #SystemEnable THEN
 	                IF (#DoorOpenBtn OR #SameFloorCallPulse OR (#NextTargetFloor = #CurrentFloor)) AND #AtLevel THEN
 	                    IF (#NextTargetFloor = #CurrentFloor) AND (#CurrentFloor >= 1) AND (#CurrentFloor <= 5) THEN
 	                        #clrFloor := #CurrentFloor;
@@ -130,7 +360,11 @@ BEGIN
 	            END_IF;
 	
 	        #STATE_PREPARE_RUN:
-	            IF NOT #DoorClosedLimit THEN
+	            IF #atFloorOverload THEN
+	                #cmdAlarmBuzzer := TRUE;
+	                #statTimerMs := 0;
+	                #statState := #STATE_DOOR_OPENING;
+	            ELSIF NOT #DoorClosedLimit THEN
 	                #statTimerMs := 0;
 	                #statState := #STATE_DOOR_CLOSING;
 	            ELSIF (#statTargetFloor < 1) OR (#statTargetFloor > 5) OR (#statDirection = 0) THEN
@@ -223,6 +457,9 @@ BEGIN
 	            END_IF;
 	
 	        #STATE_DOOR_OPENING:
+	            IF #atFloorOverload THEN
+	                #cmdAlarmBuzzer := TRUE;
+	            END_IF;
 	            #cmdDoorOpen := TRUE;
 	            IF #DoorOpenedLimit THEN
 	                #cmdDoorOpen := FALSE;
@@ -231,7 +468,10 @@ BEGIN
 	            END_IF;
 	
 	        #STATE_DOOR_HOLD:
-	            IF #DoorOpenBtn OR #SameFloorCallPulse THEN
+	            IF #atFloorOverload THEN
+	                #cmdAlarmBuzzer := TRUE;
+	                #statTimerMs := 0;
+	            ELSIF #DoorOpenBtn OR #SameFloorCallPulse OR #DoorSafetyEdge THEN
 	                #statTimerMs := 0;
 	            ELSIF #DoorCloseBtn THEN
 	                #statTimerMs := 0;
@@ -245,7 +485,12 @@ BEGIN
 	            END_IF;
 	
 	        #STATE_DOOR_CLOSING:
-	            IF #DoorOpenBtn OR #SameFloorCallPulse THEN
+	            IF #atFloorOverload THEN
+	                #cmdAlarmBuzzer := TRUE;
+	                #statTimerMs := 0;
+	                #statState := #STATE_DOOR_OPENING;
+	                #cmdDoorOpen := TRUE;
+	            ELSIF #DoorOpenBtn OR #SameFloorCallPulse OR #DoorSafetyEdge THEN
 	                #statTimerMs := 0;
 	                #statState := #STATE_DOOR_OPENING;
 	                #cmdDoorOpen := TRUE;
@@ -265,6 +510,25 @@ BEGIN
 	                #cmdDoorClose := TRUE;
 	            END_IF;
 	
+	        #STATE_INSPECTION:
+	            // Clean exit when InspectionMode transitions FALSE
+	            #statState := #STATE_IDLE;
+	            #statDirection := 0;
+	            #statTargetFloor := 0;
+	            #statTimerMs := 0;
+	
+	        #STATE_FIRE_RECALL:
+	            // Clean exit when FireRecall transitions FALSE
+	            #statTimerMs := 0;
+	            #statFireSubState := #FIRE_STOP_STABILIZE;
+	            #statDirection := 0;
+	            #statTargetFloor := 0;
+	            IF #AtLevel AND (NOT #DoorClosedLimit) THEN
+	                #statState := #STATE_DOOR_HOLD;
+	            ELSE
+	                #statState := #STATE_IDLE;
+	            END_IF;
+	
 	        ELSE
 	            #statState := #STATE_IDLE;
 	            #statDirection := 0;
@@ -274,7 +538,7 @@ BEGIN
 	END_IF;
 	
 	// =========================================================================
-	// Tier 1 Mandatory Hard Safety Interlocks (specs/state-machine.md Section 3)
+	// Mandatory Hard Safety Interlocks (specs/state-machine.md Section 3)
 	// =========================================================================
 	// 1. MotorUp & MotorDown strict mutual exclusion
 	IF #cmdMotorUp AND #cmdMotorDown THEN
@@ -320,12 +584,14 @@ BEGIN
 	#BrakeRelease := #cmdBrakeRelease;
 	#DoorOpenCmd := #cmdDoorOpen;
 	#DoorCloseCmd := #cmdDoorClose;
-	#AlarmBuzzer := FALSE;
+	#AlarmBuzzer := #cmdAlarmBuzzer;
 	#StateCode := #statState;
 	#ActiveDirection := #statDirection;
 	#ActiveTargetFloor := #statTargetFloor;
-	#IsMoving := (#statState = #STATE_RUN_HIGH) OR (#statState = #STATE_RUN_LOW);
-	#LockTarget := (#statState = #STATE_RUN_LOW) OR (#statState = #STATE_LEVEL_STOP);
+	#IsMoving := (#statState = #STATE_RUN_HIGH) OR (#statState = #STATE_RUN_LOW) OR
+	             ((#statState = #STATE_FIRE_RECALL) AND ((#statFireSubState = #FIRE_RUN_HIGH) OR (#statFireSubState = #FIRE_RUN_LOW))) OR
+	             ((#statState = #STATE_INSPECTION) AND (#cmdMotorUp OR #cmdMotorDown));
+	#LockTarget := (#statState = #STATE_RUN_LOW) OR (#statState = #STATE_LEVEL_STOP) OR (#statState = #STATE_FIRE_RECALL);
 	#ClearFloor := #clrFloor;
 	#ClearCar := #clrCar;
 	#ClearHallUp := #clrUp;

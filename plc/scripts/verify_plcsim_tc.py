@@ -1,10 +1,11 @@
-"""Automated S7-1500 PLCSIM Advanced acceptance suite (TC-01 ~ TC-10) & L2 latency benchmark.
+"""Automated S7-1500 PLCSIM Advanced acceptance suite (TC-01 ~ TC-16) & L2 latency benchmark.
 
 Connects to S7-PLCSIM Advanced V9.0 via python-snap7 over DB100 (ElevatorIO_DB, Standard layout,
 84 bytes total) and verifies:
   - DB100 byte/bit alignment sanity check against initial values & live Heartbeat
   - 20-sample external round-trip read/write latency benchmark (for Eval-01 Section 3 backfill)
   - All 10 Tier 1 acceptance test cases (TC-01 ~ TC-10) from specs/state-machine.md
+  - All 6 Tier 2 safety & special-mode acceptance tests (TC-11 ~ TC-16) from specs/state-machine.md v1.1.0
 
 Usage:
   .venv\\Scripts\\python.exe plc\\scripts\\verify_plcsim_tc.py --host 192.168.0.1 --scale 2.0
@@ -33,6 +34,9 @@ STATE_LEVEL_STOP = 40
 STATE_DOOR_OPENING = 50
 STATE_DOOR_HOLD = 60
 STATE_DOOR_CLOSING = 70
+STATE_INSPECTION = 90
+STATE_FIRE_RECALL = 95
+STATE_FAULT_ESTOP = 99
 
 
 @dataclass
@@ -47,6 +51,14 @@ class ElevatorSnapshot:
     sim_reset: bool
     sim_time_scale: float
     use_external_sensor: bool
+    door_safety_edge: bool
+    overload: bool
+    fire_recall: bool
+    emergency_stop: bool
+    inspection_mode: bool
+    inspection_up: bool
+    inspection_down: bool
+    fault_reset: bool
     # SimSensor
     sensor_car_pos_mm: float
     sensor_door_open_mm: float
@@ -105,6 +117,14 @@ def decode_db100(buf: bytes | bytearray) -> ElevatorSnapshot:
         sim_reset=_bit(buf, 6, 3),
         sim_time_scale=struct.unpack_from(">f", buf, 8)[0],
         use_external_sensor=_bit(buf, 12, 0),
+        door_safety_edge=_bit(buf, 12, 1),
+        overload=_bit(buf, 12, 2),
+        fire_recall=_bit(buf, 12, 3),
+        emergency_stop=_bit(buf, 12, 4),
+        inspection_mode=_bit(buf, 12, 5),
+        inspection_up=_bit(buf, 12, 6),
+        inspection_down=_bit(buf, 12, 7),
+        fault_reset=_bit(buf, 13, 0),
         sensor_car_pos_mm=struct.unpack_from(">f", buf, 14)[0],
         sensor_door_open_mm=struct.unpack_from(">f", buf, 18)[0],
         sensor_current_floor=struct.unpack_from(">h", buf, 22)[0],
@@ -167,6 +187,14 @@ class ElevatorS7Client:
         sim_reset: bool = False,
         sim_time_scale: float = 1.0,
         use_external_sensor: bool = False,
+        door_safety_edge: bool = False,
+        overload: bool = False,
+        fire_recall: bool = False,
+        emergency_stop: bool = False,
+        inspection_mode: bool = False,
+        inspection_up: bool = False,
+        inspection_down: bool = False,
+        fault_reset: bool = False,
     ) -> None:
         buf = bytearray(14)
         for f in car_calls or []:
@@ -181,7 +209,19 @@ class ElevatorS7Client:
         _set_bit(buf, 6, 3, sim_reset)
         struct.pack_into(">f", buf, 8, float(sim_time_scale))
         _set_bit(buf, 12, 0, use_external_sensor)
+        _set_bit(buf, 12, 1, door_safety_edge)
+        _set_bit(buf, 12, 2, overload)
+        _set_bit(buf, 12, 3, fire_recall)
+        _set_bit(buf, 12, 4, emergency_stop)
+        _set_bit(buf, 12, 5, inspection_mode)
+        _set_bit(buf, 12, 6, inspection_up)
+        _set_bit(buf, 12, 7, inspection_down)
+        _set_bit(buf, 13, 0, fault_reset)
         self.client.db_write(DB_NUM, 0, buf)
+
+    def write_ext_sensor(self, car_pos_mm: float, door_open_mm: float = 2.0) -> None:
+        buf = struct.pack(">ff", float(car_pos_mm), float(door_open_mm))
+        self.client.db_write(DB_NUM, 14, buf)
 
     def reset_to_1f(self, scale: float) -> ElevatorSnapshot:
         self._write_cmd_area(sim_reset=False, sim_time_scale=scale)
@@ -254,6 +294,14 @@ def assert_hard_interlocks(s: ElevatorSnapshot) -> None:
         )
     if s.motor_up or s.motor_down or s.brake_release or (not s.at_level):
         assert not s.door_open_cmd, f"Interlock violation: DoorOpenCmd while moving/unlevel! {s}"
+    if s.state_code == STATE_FAULT_ESTOP:
+        assert not (
+            s.motor_up or s.motor_down or s.speed_high or s.speed_low
+            or s.brake_release or s.door_open_cmd or s.door_close_cmd
+        ), f"FAULT_ESTOP violation: actuator active! {s}"
+    if s.state_code == STATE_INSPECTION:
+        assert not s.speed_high, f"INSPECTION violation: SpeedHigh active! {s}"
+        assert not s.door_open_cmd, f"INSPECTION violation: DoorOpenCmd active! {s}"
     # TC-09 kinematic consistency invariant
     assert abs((s.car_pos_mm + s.cwt_pos_mm) - 12000.0) <= 0.5, (
         f"Kinematics violation: Car({s.car_pos_mm}) + Cwt({s.cwt_pos_mm}) != 12000"
@@ -421,7 +469,159 @@ def run_acceptance_suite(plc: ElevatorS7Client, scale: float) -> None:
     assert s_rst.current_floor == 1 and abs(s_rst.car_pos_mm) <= 0.1 and abs(s_rst.car_door_open_mm - 2.0) <= 0.1
     assert not any(s_rst.car_call_lamp) and not any(s_rst.hall_up_lamp) and not any(s_rst.hall_down_lamp)
     print("[PASS] TC-10 SimReset mid-flight cleanly reset to 1F IDLE")
-    print("=== ALL 10 TIER 1 ACCEPTANCE TESTS (TC-01 ~ TC-10) PASSED ===")
+
+    # =========================================================================
+    # Tier 2 Industrial Safety & Special-Mode Acceptance Suite (TC-11 ~ TC-16)
+    # =========================================================================
+
+    # TC-11: Door safety edge / light curtain reopen & block closing during DOOR_HOLD
+    plc.reset_to_1f(scale)
+    plc.pulse_calls(scale, door_open_btn=True)
+    plc.wait_until(
+        lambda s: s.state_code == STATE_DOOR_CLOSING and s.car_door_open_mm <= 320.0,
+        timeout_s=12.0 / scale + 4.0,
+        desc="TC-11 enter DOOR_CLOSING",
+    )
+    plc._write_cmd_area(door_safety_edge=True, sim_time_scale=scale)
+    s_edge = plc.wait_until(lambda s: s.state_code == STATE_DOOR_OPENING, timeout_s=3.0, desc="TC-11 reopen on safety edge")
+    assert s_edge.door_open_cmd
+    plc.wait_until(
+        lambda s: s.state_code == STATE_DOOR_HOLD and s.door_opened_limit,
+        timeout_s=6.0 / scale + 3.0,
+        desc="TC-11 reopened to DOOR_HOLD",
+    )
+    # Even if DoorCloseBtn is pressed while safety edge is active, doors must stay held open
+    plc._write_cmd_area(door_safety_edge=True, door_close_btn=True, sim_time_scale=scale)
+    for _ in range(8):
+        s_hold = plc.read_all()
+        assert_hard_interlocks(s_hold)
+        assert s_hold.state_code == STATE_DOOR_HOLD and not s_hold.door_close_cmd
+        time.sleep(0.05)
+    plc._write_cmd_area(sim_time_scale=scale)
+    plc.wait_until(lambda s: s.state_code == STATE_IDLE and s.door_closed_limit, timeout_s=12.0 / scale + 4.0, desc="TC-11 close after clear")
+    print("[PASS] TC-11 DoorSafetyEdge reopen during closing & close-inhibit during DOOR_HOLD")
+
+    # TC-12: Overload hold open + AlarmBuzzer + departure inhibit -> auto resume on clear
+    plc.reset_to_1f(scale)
+    plc._write_cmd_area(car_calls=[4], overload=True, sim_time_scale=scale)
+    time.sleep(0.08)
+    plc._write_cmd_area(overload=True, sim_time_scale=scale)
+    plc.wait_until(
+        lambda s: s.state_code == STATE_DOOR_HOLD and s.door_opened_limit and s.alarm_buzzer,
+        timeout_s=8.0 / scale + 3.0,
+        desc="TC-12 overload forced door open & alarm",
+    )
+    plc._write_cmd_area(overload=True, door_close_btn=True, sim_time_scale=scale)
+    for _ in range(10):
+        s_ov = plc.read_all()
+        assert_hard_interlocks(s_ov)
+        assert s_ov.alarm_buzzer and not s_ov.brake_release and not s_ov.door_close_cmd and s_ov.car_call_lamp[3]
+        time.sleep(0.05)
+    plc._write_cmd_area(sim_time_scale=scale)
+    plc.wait_until(
+        lambda s: s.state_code == STATE_IDLE and s.current_floor == 4 and not s.alarm_buzzer and not any(s.car_call_lamp),
+        timeout_s=35.0 / scale + 8.0,
+        desc="TC-12 auto-serve 4F after overload cleared",
+    )
+    print("[PASS] TC-12 Overload forced door hold, AlarmBuzzer & auto-resume to 4F")
+
+    # TC-13: Fire recall mid-flight upward -> safe brake-stop, clear calls, express return to 1F open-hold
+    plc.reset_to_1f(scale)
+    plc.pulse_calls(scale, car_calls=[5])
+    plc.wait_until(lambda s: s.car_pos_mm >= 4000.0, timeout_s=15.0 / scale + 4.0, desc="TC-13 ascending past 4000mm")
+    plc._write_cmd_area(fire_recall=True, car_calls=[4], sim_time_scale=scale)
+    time.sleep(0.08)
+    plc._write_cmd_area(fire_recall=True, sim_time_scale=scale)
+    s_fire = plc.wait_until(
+        lambda s: s.state_code == STATE_FIRE_RECALL and not any(s.car_call_lamp) and not any(s.hall_up_lamp) and not any(s.hall_down_lamp),
+        timeout_s=3.0,
+        desc="TC-13 enter FIRE_RECALL and clear calls",
+    )
+    assert s_fire.state_code == STATE_FIRE_RECALL
+    s_fire_1f = plc.wait_until(
+        lambda s: s.state_code == STATE_FIRE_RECALL and s.current_floor == 1 and abs(s.car_pos_mm) <= 10.0 and s.door_opened_limit,
+        timeout_s=25.0 / scale + 6.0,
+        desc="TC-13 arrive 1F & hold open",
+    )
+    assert not s_fire_1f.door_close_cmd and not s_fire_1f.brake_release
+    plc._write_cmd_area(sim_time_scale=scale)
+    plc.wait_until(
+        lambda s: s.state_code == STATE_IDLE and s.current_floor == 1 and s.door_closed_limit,
+        timeout_s=12.0 / scale + 4.0,
+        desc="TC-13 return to IDLE after FireRecall release",
+    )
+    print("[PASS] TC-13 FireRecall mid-flight safe reverse, express 1F open-hold & recovery")
+
+    # TC-14: EmergencyStop mid-flight -> latched FAULT_ESTOP (99) + AlarmBuzzer -> FaultReset recovery
+    plc.reset_to_1f(scale)
+    plc.pulse_calls(scale, car_calls=[5])
+    plc.wait_until(lambda s: s.state_code == STATE_RUN_HIGH and s.car_pos_mm >= 1800.0, timeout_s=10.0 / scale + 3.0, desc="TC-14 RUN_HIGH")
+    plc._write_cmd_area(emergency_stop=True, sim_time_scale=scale)
+    s_es = plc.wait_until(lambda s: s.state_code == STATE_FAULT_ESTOP, timeout_s=3.0, desc="TC-14 enter FAULT_ESTOP")
+    assert s_es.alarm_buzzer and not any(s_es.car_call_lamp)
+    # Release EmergencyStop without FaultReset: must stay latched in FAULT_ESTOP
+    plc._write_cmd_area(sim_time_scale=scale)
+    time.sleep(0.3)
+    s_latched = plc.read_all()
+    assert_hard_interlocks(s_latched)
+    assert s_latched.state_code == STATE_FAULT_ESTOP and s_latched.alarm_buzzer
+    # Apply rising edge of FaultReset
+    plc._write_cmd_area(fault_reset=True, sim_time_scale=scale)
+    time.sleep(0.1)
+    plc._write_cmd_area(sim_time_scale=scale)
+    s_rec = plc.wait_until(lambda s: s.state_code == STATE_IDLE and not s.alarm_buzzer, timeout_s=3.0, desc="TC-14 FaultReset to IDLE")
+    assert s_rec.car_pos_mm >= 1500.0  # stays where stopped (unlike SimReset)
+    print("[PASS] TC-14 EmergencyStop latch, AlarmBuzzer & manual FaultReset recovery")
+
+    # TC-15: UpperLimit & LowerLimit overtravel protection -> latched FAULT_ESTOP
+    plc.reset_to_1f(scale)
+    plc._write_cmd_area(use_external_sensor=True, sim_time_scale=scale)
+    plc.write_ext_sensor(12200.0, 2.0)
+    s_ul = plc.wait_until(lambda s: s.upper_limit and s.state_code == STATE_FAULT_ESTOP and s.alarm_buzzer, timeout_s=3.0, desc="TC-15 UpperLimit FAULT_ESTOP")
+    assert s_ul.upper_limit
+    plc.write_ext_sensor(6000.0, 2.0)
+    plc.wait_until(lambda s: not s.upper_limit, timeout_s=2.0, desc="TC-15 UpperLimit cleared")
+    plc._write_cmd_area(use_external_sensor=True, fault_reset=True, sim_time_scale=scale)
+    time.sleep(0.1)
+    plc._write_cmd_area(use_external_sensor=True, sim_time_scale=scale)
+    plc.wait_until(lambda s: s.state_code == STATE_IDLE and not s.alarm_buzzer, timeout_s=3.0, desc="TC-15 reset after UpperLimit")
+    plc.write_ext_sensor(-200.0, 2.0)
+    s_ll = plc.wait_until(lambda s: s.lower_limit and s.state_code == STATE_FAULT_ESTOP and s.alarm_buzzer, timeout_s=3.0, desc="TC-15 LowerLimit FAULT_ESTOP")
+    assert s_ll.lower_limit
+    plc.write_ext_sensor(0.0, 2.0)
+    plc.wait_until(lambda s: not s.lower_limit, timeout_s=2.0, desc="TC-15 LowerLimit cleared")
+    plc._write_cmd_area(use_external_sensor=False, fault_reset=True, sim_time_scale=scale)
+    time.sleep(0.1)
+    plc._write_cmd_area(sim_time_scale=scale)
+    plc.wait_until(lambda s: s.state_code == STATE_IDLE and not s.lower_limit and not s.alarm_buzzer, timeout_s=3.0, desc="TC-15 reset after LowerLimit")
+    print("[PASS] TC-15 UpperLimit & LowerLimit overtravel protection latched FAULT_ESTOP")
+
+    # TC-16: InspectionMode inhibits auto dispatch & allows mutually-exclusive low-speed Up/Down jog
+    plc.reset_to_1f(scale)
+    plc._write_cmd_area(inspection_mode=True, car_calls=[5], sim_time_scale=scale)
+    s_ins = plc.wait_until(lambda s: s.state_code == STATE_INSPECTION, timeout_s=3.0, desc="TC-16 enter INSPECTION")
+    assert not any(s_ins.car_call_lamp) and s_ins.car_pos_mm <= 1.0
+    # Jog UP at low speed (200 mm/s)
+    plc._write_cmd_area(inspection_mode=True, inspection_up=True, sim_time_scale=scale)
+    s_jup = plc.wait_until(lambda s: s.car_pos_mm >= 250.0, timeout_s=8.0 / scale + 3.0, desc="TC-16 jog up >= 250mm")
+    assert s_jup.motor_up and s_jup.speed_low and not s_jup.speed_high and s_jup.brake_release
+    # Mutual exclusion: pressing both Up and Down simultaneously must stop car
+    plc._write_cmd_area(inspection_mode=True, inspection_up=True, inspection_down=True, sim_time_scale=scale)
+    time.sleep(0.25)
+    s_both = plc.read_all()
+    assert_hard_interlocks(s_both)
+    assert not s_both.motor_up and not s_both.motor_down and not s_both.brake_release
+    # Jog DOWN at low speed
+    plc._write_cmd_area(inspection_mode=True, inspection_down=True, sim_time_scale=scale)
+    s_jdn = plc.wait_until(lambda s: s.car_pos_mm <= 120.0, timeout_s=8.0 / scale + 3.0, desc="TC-16 jog down <= 120mm")
+    assert s_jdn.motor_down and s_jdn.speed_low and not s_jdn.speed_high
+    # Exit inspection mode
+    plc._write_cmd_area(sim_time_scale=scale)
+    s_exit = plc.wait_until(lambda s: s.state_code == STATE_IDLE and not s.brake_release, timeout_s=3.0, desc="TC-16 exit INSPECTION to IDLE")
+    assert not s_exit.motor_up and not s_exit.motor_down
+    print("[PASS] TC-16 InspectionMode auto-inhibit & mutually-exclusive low-speed Up/Down jog")
+
+    print("=== ALL 16 ACCEPTANCE TESTS (TC-01 ~ TC-16, Tier 1 + Tier 2) PASSED ===")
 
 
 def offline_offset_check() -> None:
@@ -429,6 +629,9 @@ def offline_offset_check() -> None:
     buf = bytearray(DB_SIZE)
     _set_bit(buf, 6, 2, True)
     struct.pack_into(">f", buf, 8, 1.0)
+    _set_bit(buf, 12, 6, True)   # InspectionUp
+    _set_bit(buf, 12, 7, False)  # InspectionDown
+    _set_bit(buf, 13, 0, True)   # FaultReset
     struct.pack_into(">f", buf, 18, 2.0)
     struct.pack_into(">h", buf, 22, 1)
     _set_bit(buf, 24, 0, True)
@@ -441,8 +644,9 @@ def offline_offset_check() -> None:
     snap = decode_db100(buf)
     assert_hard_interlocks(snap)
     assert snap.system_enable and snap.sim_time_scale == 1.0 and snap.cwt_pos_mm == 12000.0
+    assert snap.inspection_up and (not snap.inspection_down) and snap.fault_reset
     assert snap.heartbeat == 42 and all(v == 2.0 for v in snap.hall_door_open_mm)
-    print(f"[OFFLINE CHECK] DB100 ({DB_SIZE} bytes) codec & interlock checks PASSED")
+    print(f"[OFFLINE CHECK] DB100 ({DB_SIZE} bytes, v1.1.0 Tier 1+2) codec & interlock checks PASSED")
 
 
 def main() -> None:

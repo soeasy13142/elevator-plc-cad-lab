@@ -9,6 +9,8 @@ VERSION : 0.1
       timeScale : Real;
       deltaSimMs : DInt;
       resetPulse : Bool;
+      faultResetPulse : Bool;
+      clearAllCalls : Bool;
       sameFloorPulse : Bool;
       isMoving : Bool;
       lockTarget : Bool;
@@ -37,9 +39,12 @@ BEGIN
 	"ElevatorRuntime_DB".LastProcessedTick := #currTick;
 	#deltaTicks := DINT_TO_INT(#deltaDInt);
 	
-	// 3. Detect SimReset rising edge and clamp simulation time scale [0.5, 3.0]
+	// 3. Detect SimReset & FaultReset rising edges and clamp simulation time scale [0.5, 3.0]
 	#resetPulse := "ElevatorIO_DB".Cmd.SimReset AND NOT "ElevatorRuntime_DB".PrevSimReset;
 	"ElevatorRuntime_DB".PrevSimReset := "ElevatorIO_DB".Cmd.SimReset;
+	
+	#faultResetPulse := "ElevatorIO_DB".Cmd.FaultReset AND NOT "ElevatorRuntime_DB".PrevFaultReset;
+	"ElevatorRuntime_DB".PrevFaultReset := "ElevatorIO_DB".Cmd.FaultReset;
 	
 	#timeScale := "ElevatorIO_DB".Cmd.SimTimeScale;
 	IF #timeScale < 0.5 THEN
@@ -81,7 +86,14 @@ BEGIN
 	"ElevatorIO_DB".Telemetry.CarDoorOpen_mm := "ElevatorIO_DB".SimSensor.DoorOpen_mm;
 	"ElevatorIO_DB".Telemetry.CurrentFloor := "ElevatorIO_DB".SimSensor.CurrentFloor;
 	
-	// 5. Latch call buttons & apply previous stop-clear pulse
+	// 5. Latch call buttons & clear/inhibit calls during Reset / Fault / Inspection / FireRecall
+	#clearAllCalls := #resetPulse OR
+	                  "ElevatorIO_DB".Cmd.EmergencyStop OR
+	                  "ElevatorIO_DB".SimSensor.UpperLimit OR
+	                  "ElevatorIO_DB".SimSensor.LowerLimit OR
+	                  "ElevatorIO_DB".Cmd.InspectionMode OR
+	                  "ElevatorIO_DB".Cmd.FireRecall OR
+	                  ("ElevatorIO_DB".Telemetry.StateCode = 99);
 	"DB_CallQueue"(
 	    CarCallIn := "ElevatorIO_DB".Cmd.CarCall,
 	    HallUpIn := "ElevatorIO_DB".Cmd.HallUp,
@@ -89,7 +101,7 @@ BEGIN
 	    CurrentFloor := "ElevatorIO_DB".SimSensor.CurrentFloor,
 	    CurrentDirection := "ElevatorIO_DB".Telemetry.Direction,
 	    StateCode := "ElevatorIO_DB".Telemetry.StateCode,
-	    ClearAll := #resetPulse,
+	    ClearAll := #clearAllCalls,
 	    ClearFloor := "ElevatorRuntime_DB".ClearFloor,
 	    ClearCar := "ElevatorRuntime_DB".ClearCar,
 	    ClearHallUp := "ElevatorRuntime_DB".ClearHallUp,
@@ -119,7 +131,7 @@ BEGIN
 	    HasCallBelow => #hasCallBelow
 	);
 	
-	// 7. Main state machine & Tier 1 hard safety interlocks
+	// 7. Main state machine with Tier 1 & Tier 2 safety arbitration
 	"DB_ElevatorFSM"(
 	    SystemEnable := "ElevatorIO_DB".Cmd.SystemEnable,
 	    SimResetPulse := #resetPulse,
@@ -136,6 +148,16 @@ BEGIN
 	    HasCallAbove := #hasCallAbove,
 	    HasCallBelow := #hasCallBelow,
 	    DeltaSimMs := #deltaSimMs,
+	    DoorSafetyEdge := "ElevatorIO_DB".Cmd.DoorSafetyEdge,
+	    Overload := "ElevatorIO_DB".Cmd.Overload,
+	    FireRecall := "ElevatorIO_DB".Cmd.FireRecall,
+	    EmergencyStop := "ElevatorIO_DB".Cmd.EmergencyStop,
+	    InspectionMode := "ElevatorIO_DB".Cmd.InspectionMode,
+	    InspectionUp := "ElevatorIO_DB".Cmd.InspectionUp,
+	    InspectionDown := "ElevatorIO_DB".Cmd.InspectionDown,
+	    FaultResetPulse := #faultResetPulse,
+	    UpperLimit := "ElevatorIO_DB".SimSensor.UpperLimit,
+	    LowerLimit := "ElevatorIO_DB".SimSensor.LowerLimit,
 	    MotorUp => "ElevatorIO_DB".Actuator.MotorUp,
 	    MotorDown => "ElevatorIO_DB".Actuator.MotorDown,
 	    SpeedHigh => "ElevatorIO_DB".Actuator.SpeedHigh,

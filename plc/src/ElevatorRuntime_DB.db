@@ -7,6 +7,7 @@ NON_RETAIN
       Tick100msCount : DInt;
       LastProcessedTick : DInt;
       PrevSimReset : Bool;
+      PrevFaultReset : Bool;
       ClearFloor : Int;
       ClearCar : Bool;
       ClearHallUp : Bool;
