@@ -1,11 +1,11 @@
 # elevator-plc-cad-lab 机电共享尺寸与运动学契约（唯一真源）
-# 状态：v1.0.0 已冻结（Phase 1 L1 基线）
+# 状态：v1.0.1 已冻结（Phase 1 L1 基线；相对 v1.0.0 零破坏性变更，仅追加可选动态钢丝绳驱动键）
 # 坐标系约定（SolidWorks 右手坐标系，Y 轴竖直向上，单位严格为 mm / s / rad）：
 #   +X : 井道向右（轿门开合方向；右侧布置对重）
 #   +Y : 竖直向上（Y = 0 严格对齐 1F 层站地坎）
 #   +Z : 朝向厅门/层站正面（候梯厅一侧）
 
-schema_version: "1.0.0"
+schema_version: "1.0.1"
 status: "frozen"
 frozen_date: "2026-12-21"
 units:
@@ -139,3 +139,9 @@ cad_mate_drivers:
   hall_door_left_pattern: "HallDoorLeft_F{n}_Dist"   # n in 1..5, Range: 2 .. 450 mm
   hall_door_right_pattern: "HallDoorRight_F{n}_Dist" # n in 1..5, Range: 2 .. 450 mm
   traction_sheave_angle_mate: "Sheave_Angle"     # Range: 0 .. 360 deg (mod 360)
+  # 可选动态伸缩钢丝绳驱动（v1.0.1 向下兼容扩展；若 L2 COM 压测超 500 ms 可一键抑制这两零件）
+  # 机房楼板在 (X=-175, Z=-50) 与 (X=+850, Z=-50) 处开具过绳孔，确保钢丝绳全行程零干涉
+  car_ropes_component: "CarRopes-1"
+  car_ropes_length_feature: "CarRope_Extrude"    # Range: 2566 .. 14566 mm (= 17048 - (Car_Y + 2480) - 2)
+  cwt_ropes_component: "CwtRopes-1"
+  cwt_ropes_length_feature: "CwtRope_Extrude"    # Range: 2046 .. 14046 mm (= 16648 - (Cwt_Y + 2600) - 2)
