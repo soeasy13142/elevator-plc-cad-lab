@@ -16,3 +16,4 @@
 - 冻结 Phase 1 五层电梯机电共享契约 `v1.0.0`（`specs/dimensions.yaml`、`specs/io-map.md`、`specs/state-machine.md`）。
 - 沉淀经 Phase 0 实测验证的领域技能（`.agents/skills/solidworks-elevator-com` 与 `.agents/skills/tia-portal-s7-1500-scl`）。
 - 补齐 Phase 1/2 工程前置准备：`requirements.txt`（锁定 Python 3.11/3.12 工具链依赖）、`.gitattributes` 增加 `*.zap21` / `*.glb` 二进制保护、`.gitignore` 排除可重建 `.glb`/`.step` 导出产物，并明确仓库外 TIA Portal 工作目录约定。
+- 完成 Phase 1 PLC 主线（`plc/`）：在 TIA Portal V21.1 中实现 S7-1500 `CPU 1511-1 PN` 五层全集选电梯控制程序（`ElevatorIO_DB DB100` 非优化共享区 + `FB_CallQueue` / `FB_Dispatcher` / `FB_ElevatorFSM` / `FB_VirtualShaft` + `OB1` / `OB30`），原生编译 `0 Error / 0 Warning`，导出 8 份纯文本源码与 `624.7 KB` `.zap21` 精简归档；在 `S7-PLCSIM Advanced V9.0` 上通过 `TC-01 ~ TC-10` 全部 10 项实机验收并回填 `Eval-01` 20 次 `DB100` 往返读写基准（均值 `0.18 ms`、`0/20` 丢包）。

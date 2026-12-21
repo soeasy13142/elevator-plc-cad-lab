@@ -20,10 +20,13 @@ description: >-
 
 1. **统一非优化共享数据块 `ElevatorIO_DB`（DB100）**：
    - 使用 `{ S7_Optimized_Access := 'FALSE' }` 并保持外部访问/可写属性，同时兼容 OPC UA 符号访问与 S7 绝对偏移读写；
+   - 通过 XML 将 `GlobalDB` 切换为固定编号 `DB100` + `Standard` 非优化布局时，**必须同时移除 `<MemoryReserve>` 节点**（非优化 DB 对 `MemoryReserve` 只读，不删会触发 `EngineeringTargetInvocationException`）；
    - 严格按 `specs/io-map.md` 划分 `Cmd`、`SimSensor`、`Actuator`、`Telemetry` 四区，楼层数组统一 `ARRAY[1..5]`。
 2. **创建与读取顺序**：
    - 批量 `create_block` 创建 `GlobalDB` / `FB` / `FC` / `OB`（`language: "SCL"`，新建 SCL `Main` 前先删除默认 LAD `Main`）；
-   - 通过 `plc_read(operation="get_block_content", format="source")` 获取当前官方源码框架与 `contentHash`。
+   - **FB 实例数据块（`InstanceDB`）**：`create_block` 仅枚举 `GlobalDB/FB/FC/OB`，可先建占位 `GlobalDB`，再通过 `update_block_logic(format="xml")` 写入 `<SW.Blocks.InstanceDB>`（带 `<InstanceOfName>` 与 `<InstanceOfType>FB</InstanceOfType>`）无报错转为正式实例 DB；
+   - 通过 `plc_read(operation="get_block_content", format="source")` 获取当前官方源码框架与 `contentHash`（`InstanceDB` 仅支持 `format="xml"` 读取）。
+   - 若 MCP 处于 `read-write` 模式导致 `create_project` / `save_project` / `archive_project` 等待交互确认超时，可由用户在 TIA GUI 执行工程新建/保存/归档，再由 `bind_project` 接管其余全自动写入与编译。
 3. **乐观锁更新与增量补丁**：
    - 整块写入用 `update_block_logic(format="source", expectedContentHash=...)`，多项合并提交时自动触发 `shared-per-plc` 单次全 PLC 编译；
    - 局部迭代修改优先用 `patch_block_logic(format="source", expectedContentHash=...)`，依赖其自带 `rawTextEqual` 逐字符 readback 核验。
