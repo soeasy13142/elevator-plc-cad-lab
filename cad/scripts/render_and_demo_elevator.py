@@ -2,11 +2,13 @@
 H.264 MP4 demonstration video generator for FiveFloorElevator.SLDASM.
 
 Outputs:
-  - cad/renders/01_full_isometric_3F_open.png   (full 5-floor isometric, car at 3F open)
-  - cad/renders/02_landing_3F_closeup.png       (3F open doors, glass panes, 3F plaque, handrail)
-  - cad/renders/03_machine_room_closeup.png     (PM motor, brake, 4-groove sheaves, rope wrap)
-  - cad/renders/04_pit_and_1F_closeup.png       (1F car, yellow pit buffers, T-rails, U-shoes)
-  - cad/renders/elevator_l1_demo.mp4            (1F -> 3F open/close -> 5F open/close -> 1F; gitignored)
+  - cad/renders/01_full_isometric_3F_open.png            (full 5-floor isometric, car at 3F open)
+  - cad/renders/02_landing_3F_closeup.png                (3F open doors, COP, 3F LOP, Inspection box, interlocks)
+  - cad/renders/03_machine_room_closeup.png              (Siemens PLC cabinet, Overspeed governor, PM motor, sheaves)
+  - cad/renders/04_pit_and_1F_closeup.png                (1F LOP + Fire Recall box, pit buffers, tension sheave, E-stop)
+  - cad/renders/05_cop_lop_interlock_closeup.png         (tight closeup of COP buttons/E-Stop, 3F LOP & door coupler)
+  - cad/renders/06_safety_governor_sensors_closeup.png   (left-side closeup of safety gear, limit switch & leveling sensor)
+  - cad/renders/elevator_l1_demo.mp4                     (1F -> 3F open/close -> 5F open/close -> 1F; gitignored)
 
 Usage:
   .venv\\Scripts\\python.exe cad\\scripts\\render_and_demo_elevator.py
@@ -268,9 +270,9 @@ def run_demo(sw_app: Any, spec_path: str = SPEC_PATH, shots_only: bool = False) 
     except Exception:
         pass
 
-    # 1. Capture 4 multi-angle HD screenshots (on Model tab with Shaded With Edges)
-    print("=== Capturing 4 Multi-Angle HD Screenshots ===")
-    # Shot 1: Centered full 5-floor isometric at 3F Open (shows plaques, open 3F doors, CWT, motor, pit buffers)
+    # 1. Capture 6 multi-angle HD screenshots (on Model tab with Shaded With Edges)
+    print("=== Capturing 6 Multi-Angle HD Screenshots ===")
+    # Shot 1: Centered full 5-floor isometric at 3F Open (shows plaques, LOPs, PLC cabinet, governor, pit buffers)
     set_pose(dims, rope_dims, geom, elevs[3], max_open_mm, 3, max_open_mm)
     edit_rebuild(asm)
     set_camera_look_at(sw_app, asm, target_mm=(0.0, 7800.0, 0.0), yaw_deg=28.0, pitch_deg=12.0, view_span_m=22.8)
@@ -278,25 +280,37 @@ def run_demo(sw_app: Any, spec_path: str = SPEC_PATH, shots_only: bool = False) 
     save_viewport_png(asm, shot1, 1600, 1000)
     print(f"  Saved {shot1}")
 
-    # Shot 2: 3F landing close-up (open doors, glass panes, 3F plaque, handrail, T-rails, U-shoes & CWT)
-    set_camera_look_at(sw_app, asm, target_mm=(50.0, elevs[3] + 1150.0, 150.0), yaw_deg=22.0, pitch_deg=7.0, view_span_m=3.5)
+    # Shot 2: 3F landing close-up (open doors, COP, 3F dual LOP, car-top inspection box, door coupler & CWT)
+    set_camera_look_at(sw_app, asm, target_mm=(50.0, elevs[3] + 1250.0, 150.0), yaw_deg=24.0, pitch_deg=8.0, view_span_m=3.6)
     shot2 = os.path.join(RENDERS_DIR, "02_landing_3F_closeup.png")
     save_viewport_png(asm, shot2, 1600, 1000)
     print(f"  Saved {shot2}")
 
-    # Shot 3: Top machine room close-up (PM motor, cooling fins, brake, 4-groove sheaves, rope wrap)
-    set_camera_look_at(sw_app, asm, target_mm=(260.0, 16900.0, -180.0), yaw_deg=34.0, pitch_deg=18.0, view_span_m=2.3)
+    # Shot 3: Top machine room close-up (Siemens PLC cabinet, overspeed governor, PM motor, brake, sheaves)
+    set_camera_look_at(sw_app, asm, target_mm=(-120.0, 17050.0, -220.0), yaw_deg=26.0, pitch_deg=18.0, view_span_m=3.4)
     shot3 = os.path.join(RENDERS_DIR, "03_machine_room_closeup.png")
     save_viewport_png(asm, shot3, 1600, 1000)
     print(f"  Saved {shot3}")
 
-    # Shot 4: Pit & 1F close-up (1F car open, yellow pit spring buffers, T-rails & U-shoes)
+    # Shot 5 (captured while still at 3F Open): tight closeup of complete COP inside cabin, 3F LOP & coupler/interlock
+    set_camera_look_at(sw_app, asm, target_mm=(-280.0, elevs[3] + 1420.0, 460.0), yaw_deg=34.0, pitch_deg=4.0, view_span_m=2.0)
+    shot5 = os.path.join(RENDERS_DIR, "05_cop_lop_interlock_closeup.png")
+    save_viewport_png(asm, shot5, 1600, 1000)
+    print(f"  Saved {shot5}")
+
+    # Shot 4: Pit & 1F close-up (1F single-UP LOP, 1F Fire Recall box, pit buffers, tension sheave & pit E-stop)
     set_pose(dims, rope_dims, geom, elevs[1], max_open_mm, 1, max_open_mm)
     edit_rebuild(asm)
-    set_camera_look_at(sw_app, asm, target_mm=(120.0, 350.0, 0.0), yaw_deg=26.0, pitch_deg=10.0, view_span_m=4.6)
+    set_camera_look_at(sw_app, asm, target_mm=(-80.0, 420.0, 100.0), yaw_deg=26.0, pitch_deg=10.0, view_span_m=4.6)
     shot4 = os.path.join(RENDERS_DIR, "04_pit_and_1F_closeup.png")
     save_viewport_png(asm, shot4, 1600, 1000)
     print(f"  Saved {shot4}")
+
+    # Shot 6: Left-side technical close-up (leveling vane/sensor, car-top inspection box, safety gear, limit switch & tension sheave)
+    set_camera_look_at(sw_app, asm, target_mm=(-780.0, 760.0, 80.0), yaw_deg=-58.0, pitch_deg=11.0, view_span_m=4.7)
+    shot6 = os.path.join(RENDERS_DIR, "06_safety_governor_sensors_closeup.png")
+    save_viewport_png(asm, shot6, 1600, 1000)
+    print(f"  Saved {shot6}")
 
     if shots_only:
         set_pose(dims, rope_dims, geom, elevs[1], closed_mm, None, closed_mm)

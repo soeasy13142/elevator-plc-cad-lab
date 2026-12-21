@@ -77,6 +77,11 @@ MAT_CAR_STAINLESS = (0.78, 0.81, 0.85, 0.42, 0.75, 0.65, 0.55, 0.0, 0.0)
 MAT_CAR_FRAME_DARK = (0.26, 0.29, 0.33, 0.35, 0.70, 0.35, 0.30, 0.0, 0.0)
 MAT_HALL_DOOR_GREY = (0.64, 0.67, 0.71, 0.38, 0.75, 0.35, 0.35, 0.0, 0.0)
 MAT_GLASS_BLUE = (0.52, 0.78, 0.94, 0.30, 0.50, 0.85, 0.80, 0.68, 0.0)
+MAT_FIRE_RED = (0.84, 0.12, 0.12, 0.35, 0.80, 0.45, 0.45, 0.0, 0.05)
+MAT_SIEMENS_TEAL = (0.00, 0.58, 0.58, 0.35, 0.75, 0.40, 0.40, 0.0, 0.0)
+MAT_CABINET_GREY = (0.74, 0.76, 0.78, 0.40, 0.75, 0.30, 0.30, 0.0, 0.0)
+MAT_BTN_GREEN = (0.12, 0.68, 0.28, 0.40, 0.80, 0.35, 0.35, 0.0, 0.08)
+MAT_SENSOR_BLUE = (0.12, 0.46, 0.82, 0.35, 0.75, 0.45, 0.45, 0.0, 0.0)
 
 # 4-strand rope groove offsets relative to traction plane_z (-50 mm)
 ROPE_GROOVE_LOCAL_ZS = (-33.0, -11.0, 11.0, 33.0)
@@ -89,6 +94,9 @@ CAR_SHOE_LEFT_EXT_MM = 115.0  # Left U-shoe extends 115 mm outside Car left wall
 CAR_SHOE_RIGHT_EXT_MM = 80.0  # Right U-shoe extends 80 mm outside Car right wall (+500 -> +580)
 CWT_SHOE_Z_EXT_MM = 90.0  # CWT U-shoes extend 90 mm beyond CWT front/back (+/-500 -> +/-590)
 PLAQUE_PROTRUSION_Z_MM = 34.0  # Floor plaque (22 mm) + raised digits (12 mm) on ShaftFrame front
+FIRE_BOX_PROTRUSION_Z_MM = 44.0  # 1F Fire Recall Box + protective glass cover on ShaftFrame front
+CAR_DOOR_VANE_EXT_Z_MM = 52.0  # CarDoorLeft front door coupler vane extends +52 mm (Z: 710 -> 762)
+HALL_DOOR_LOCK_EXT_Z_MM = 52.0  # HallDoorLeft rear mechanical interlock rollers extend -52 mm (Z: 820 -> 768)
 
 
 def _import_yaml() -> Any:
@@ -247,10 +255,12 @@ def derive_geometry(spec: dict[str, Any]) -> dict[str, Any]:
             "ldw_x": (ldw_x1, ldw_x2),
             "jamb_w": jamb_w,
             "jamb_top_offset": jamb_top_offset,
-            "plaque_max_z": outer_z2 + PLAQUE_PROTRUSION_Z_MM,
+            "plaque_max_z": outer_z2 + max(PLAQUE_PROTRUSION_Z_MM, FIRE_BOX_PROTRUSION_Z_MM),
             "car_rope_slot_x": (car_cx - 80.0, car_cx + 80.0),
             "cwt_rope_slot_x": (cwt_cx - 80.0, cwt_cx + 80.0),
             "rope_slot_z": (tm_plane_z - 80.0, tm_plane_z + 80.0),
+            "gov_rope_slot_x": (-1010.0, -910.0),
+            "gov_rope_slot_z": (180.0, 500.0),
         },
         "car": {
             "cx": car_cx,
@@ -387,7 +397,7 @@ def expected_world_bboxes(
         ),
         "CarDoorLeft": (
             c["cx"] - car_door_mm - d["leaf_w"], car_y_mm, d["car_z"][0],
-            c["cx"] - car_door_mm, car_y_mm + d["leaf_h"], d["car_z"][1],
+            c["cx"] - car_door_mm, car_y_mm + d["leaf_h"], d["car_z"][1] + CAR_DOOR_VANE_EXT_Z_MM,
         ),
         "CarDoorRight": (
             c["cx"] + car_door_mm, car_y_mm, d["car_z"][0],
@@ -406,7 +416,7 @@ def expected_world_bboxes(
         yf = geom["floor_elevations_mm"][f]
         gap = h_open if active_hall_floor == f else closed
         boxes[f"HallDoorLeft_F{f}"] = (
-            d["hall_cx"] - gap - d["leaf_w"], yf, d["hall_z"][0],
+            d["hall_cx"] - gap - d["leaf_w"], yf, d["hall_z"][0] - HALL_DOOR_LOCK_EXT_Z_MM,
             d["hall_cx"] - gap, yf + d["leaf_h"], d["hall_z"][1],
         )
         boxes[f"HallDoorRight_F{f}"] = (
@@ -726,6 +736,70 @@ def extrude_box_on_front_plane(
     )
 
 
+def extrude_polygon_on_front_plane(
+    model: Any,
+    front_plane: str,
+    pts_xy_mm: list[tuple[float, float]],
+    z_start_mm: float,
+    z_end_mm: float,
+    merge: bool = False,
+) -> Any:
+    """Extrude closed polygon in (X, Y) mm coordinates along +Z from Front Plane."""
+    depth_mm = z_end_mm - z_start_mm
+    model.ClearSelection2(True)
+    select_plane(model, front_plane, False, 0)
+    sm = model.SketchManager
+    sm.InsertSketch(True)
+    n = len(pts_xy_mm)
+    for i in range(n):
+        x1, y1 = pts_xy_mm[i]
+        x2, y2 = pts_xy_mm[(i + 1) % n]
+        sm.CreateLine(x1 / 1000.0, y1 / 1000.0, 0.0, x2 / 1000.0, y2 / 1000.0, 0.0)
+    sm.InsertSketch(True)
+    start_cond = 3 if abs(z_start_mm) > 1e-6 else 0
+    start_off = abs(z_start_mm) / 1000.0
+    flip_start = z_start_mm < 0.0
+    return model.FeatureManager.FeatureExtrusion3(
+        True, False, False, 0, 0, depth_mm / 1000.0, 0.0,
+        False, False, False, False, 0.0, 0.0,
+        False, False, False, False,
+        merge, True, True,
+        start_cond, start_off, flip_start,
+    )
+
+
+def extrude_cylinder_on_right_plane(
+    model: Any,
+    right_plane: str,
+    cy_mm: float,
+    cz_mm: float,
+    radius_mm: float,
+    x_start_mm: float,
+    x_end_mm: float,
+    merge: bool = False,
+) -> Any:
+    """Extrude cylinder along +X from Right Plane (X=0; sketch X = -model Z, sketch Y = +model Y)."""
+    length_mm = x_end_mm - x_start_mm
+    if length_mm <= 0:
+        raise ValueError(f"Invalid X range: [{x_start_mm}, {x_end_mm}]")
+    model.ClearSelection2(True)
+    select_plane(model, right_plane, False, 0)
+    sm = model.SketchManager
+    sm.InsertSketch(True)
+    sm.CreateCircleByRadius(-cz_mm / 1000.0, cy_mm / 1000.0, 0.0, radius_mm / 1000.0)
+    sm.InsertSketch(True)
+    start_cond = 3 if abs(x_start_mm) > 1e-6 else 0
+    start_off = abs(x_start_mm) / 1000.0
+    flip_start = x_start_mm < 0.0
+    return model.FeatureManager.FeatureExtrusion3(
+        True, False, False, 0, 0, length_mm / 1000.0, 0.0,
+        False, False, False, False, 0.0, 0.0,
+        False, False, False, False,
+        merge, True, True,
+        start_cond, start_off, flip_start,
+    )
+
+
 def extrude_cut_rect_on_front_plane(
     model: Any,
     front_plane: str,
@@ -795,6 +869,70 @@ def extrude_cylinder_on_front_plane(
     )
 
 
+def extrude_polygon_on_front_plane(
+    model: Any,
+    front_plane: str,
+    pts_xy_mm: list[tuple[float, float]],
+    z_start_mm: float,
+    z_end_mm: float,
+    merge: bool = False,
+) -> Any:
+    """Extrude closed polygon in (X, Y) mm coordinates along +Z from Front Plane."""
+    depth_mm = z_end_mm - z_start_mm
+    model.ClearSelection2(True)
+    select_plane(model, front_plane, False, 0)
+    sm = model.SketchManager
+    sm.InsertSketch(True)
+    n = len(pts_xy_mm)
+    for i in range(n):
+        x1, y1 = pts_xy_mm[i]
+        x2, y2 = pts_xy_mm[(i + 1) % n]
+        sm.CreateLine(x1 / 1000.0, y1 / 1000.0, 0.0, x2 / 1000.0, y2 / 1000.0, 0.0)
+    sm.InsertSketch(True)
+    start_cond = 3 if abs(z_start_mm) > 1e-6 else 0
+    start_off = abs(z_start_mm) / 1000.0
+    flip_start = z_start_mm < 0.0
+    return model.FeatureManager.FeatureExtrusion3(
+        True, False, False, 0, 0, depth_mm / 1000.0, 0.0,
+        False, False, False, False, 0.0, 0.0,
+        False, False, False, False,
+        merge, True, True,
+        start_cond, start_off, flip_start,
+    )
+
+
+def extrude_cylinder_on_right_plane(
+    model: Any,
+    right_plane: str,
+    cy_mm: float,
+    cz_mm: float,
+    radius_mm: float,
+    x_start_mm: float,
+    x_end_mm: float,
+    merge: bool = False,
+) -> Any:
+    """Extrude cylinder along +X from Right Plane (X=0; sketch X = -model Z, sketch Y = +model Y)."""
+    length_mm = x_end_mm - x_start_mm
+    if length_mm <= 0:
+        raise ValueError(f"Invalid X range: [{x_start_mm}, {x_end_mm}]")
+    model.ClearSelection2(True)
+    select_plane(model, right_plane, False, 0)
+    sm = model.SketchManager
+    sm.InsertSketch(True)
+    sm.CreateCircleByRadius(-cz_mm / 1000.0, cy_mm / 1000.0, 0.0, radius_mm / 1000.0)
+    sm.InsertSketch(True)
+    start_cond = 3 if abs(x_start_mm) > 1e-6 else 0
+    start_off = abs(x_start_mm) / 1000.0
+    flip_start = x_start_mm < 0.0
+    return model.FeatureManager.FeatureExtrusion3(
+        True, False, False, 0, 0, length_mm / 1000.0, 0.0,
+        False, False, False, False, 0.0, 0.0,
+        False, False, False, False,
+        merge, True, True,
+        start_cond, start_off, flip_start,
+    )
+
+
 def extrude_hollow_ring_on_top_plane(
     model: Any,
     top_plane: str,
@@ -846,6 +984,70 @@ def extrude_rects_on_front_plane(
     flip_start = z_start_mm < 0.0
     return model.FeatureManager.FeatureExtrusion3(
         True, False, False, 0, 0, depth_mm / 1000.0, 0.0,
+        False, False, False, False, 0.0, 0.0,
+        False, False, False, False,
+        merge, True, True,
+        start_cond, start_off, flip_start,
+    )
+
+
+def extrude_polygon_on_front_plane(
+    model: Any,
+    front_plane: str,
+    pts_xy_mm: list[tuple[float, float]],
+    z_start_mm: float,
+    z_end_mm: float,
+    merge: bool = False,
+) -> Any:
+    """Extrude closed polygon in (X, Y) mm coordinates along +Z from Front Plane."""
+    depth_mm = z_end_mm - z_start_mm
+    model.ClearSelection2(True)
+    select_plane(model, front_plane, False, 0)
+    sm = model.SketchManager
+    sm.InsertSketch(True)
+    n = len(pts_xy_mm)
+    for i in range(n):
+        x1, y1 = pts_xy_mm[i]
+        x2, y2 = pts_xy_mm[(i + 1) % n]
+        sm.CreateLine(x1 / 1000.0, y1 / 1000.0, 0.0, x2 / 1000.0, y2 / 1000.0, 0.0)
+    sm.InsertSketch(True)
+    start_cond = 3 if abs(z_start_mm) > 1e-6 else 0
+    start_off = abs(z_start_mm) / 1000.0
+    flip_start = z_start_mm < 0.0
+    return model.FeatureManager.FeatureExtrusion3(
+        True, False, False, 0, 0, depth_mm / 1000.0, 0.0,
+        False, False, False, False, 0.0, 0.0,
+        False, False, False, False,
+        merge, True, True,
+        start_cond, start_off, flip_start,
+    )
+
+
+def extrude_cylinder_on_right_plane(
+    model: Any,
+    right_plane: str,
+    cy_mm: float,
+    cz_mm: float,
+    radius_mm: float,
+    x_start_mm: float,
+    x_end_mm: float,
+    merge: bool = False,
+) -> Any:
+    """Extrude cylinder along +X from Right Plane (X=0; sketch X = -model Z, sketch Y = +model Y)."""
+    length_mm = x_end_mm - x_start_mm
+    if length_mm <= 0:
+        raise ValueError(f"Invalid X range: [{x_start_mm}, {x_end_mm}]")
+    model.ClearSelection2(True)
+    select_plane(model, right_plane, False, 0)
+    sm = model.SketchManager
+    sm.InsertSketch(True)
+    sm.CreateCircleByRadius(-cz_mm / 1000.0, cy_mm / 1000.0, 0.0, radius_mm / 1000.0)
+    sm.InsertSketch(True)
+    start_cond = 3 if abs(x_start_mm) > 1e-6 else 0
+    start_off = abs(x_start_mm) / 1000.0
+    flip_start = x_start_mm < 0.0
+    return model.FeatureManager.FeatureExtrusion3(
+        True, False, False, 0, 0, length_mm / 1000.0, 0.0,
         False, False, False, False, 0.0, 0.0,
         False, False, False, False,
         merge, True, True,
@@ -921,12 +1123,15 @@ def build_shaft_frame(sw_app: Any, geom: dict[str, Any]) -> dict[str, Any]:
     extrude_box_on_top_plane(m, top_p, ox1, oz1, ox2, oz2, pit_bot, pit_top, merge=True)
     extrude_box_on_top_plane(m, top_p, ox1, oz1, ox2, oz2, oh_y, deck_top, merge=True)
 
-    # 1b. Machine-room deck rope pass-through slots (zero interference with CarRopes / CwtRopes)
+    # 1b. Machine-room deck rope pass-through slots (CarRopes, CwtRopes & Overspeed Governor ropes)
     rz1, rz2 = s["rope_slot_z"]
     cx1, cx2 = s["car_rope_slot_x"]
     wx1, wx2 = s["cwt_rope_slot_x"]
+    gx1, gx2 = s["gov_rope_slot_x"]
+    gz1, gz2 = s["gov_rope_slot_z"]
     extrude_cut_box_on_top_plane(m, top_p, cx1, rz1, cx2, rz2, oh_y - 10.0, deck_top + 10.0)
     extrude_cut_box_on_top_plane(m, top_p, wx1, rz1, wx2, rz2, oh_y - 10.0, deck_top + 10.0)
+    extrude_cut_box_on_top_plane(m, top_p, gx1, gz1, gx2, gz2, oh_y - 10.0, deck_top + 10.0)
 
     # 2. Four corner steel columns spanning pit to machine-room slab
     for x1, x2 in [(ox1, ix1), (ix2, ox2)]:
@@ -982,7 +1187,60 @@ def build_shaft_frame(sw_app: Any, geom: dict[str, Any]) -> dict[str, Any]:
     extrude_rects_on_front_plane(m, front_p, plaque_rects, oz2, oz2 + 22.0, merge=False)
     prev = apply_color_to_new_bodies(m, prev, MAT_PLAQUE_BG)
     extrude_rects_on_front_plane(m, front_p, digit_rects, oz2 + 22.0, oz2 + PLAQUE_PROTRUSION_Z_MM, merge=False)
-    apply_color_to_new_bodies(m, prev, MAT_PLAQUE_DIGIT)
+    prev = apply_color_to_new_bodies(m, prev, MAT_PLAQUE_DIGIT)
+
+    # 4b. 5-Floor Landing Operating Panels (LOP) on right door jamb front (Z >= 1000)
+    #     Strictly matches PLC boundary rules: 1F UP only, 2F-4F UP+DOWN, 5F DOWN only
+    lop_x1, lop_x2 = ldw_x2 + 2.0, ldw_x2 + jamb_w - 2.0  # [277, 353] (76 mm wide on 80 mm jamb)
+    lop_cx = (lop_x1 + lop_x2) / 2.0  # 315 mm
+    lop_plates = []
+    lop_lens = []
+    btn_centers: list[tuple[float, float, str]] = []
+    for f in range(1, geom["floors_count"] + 1):
+        yf = geom["floor_elevations_mm"][f]
+        lop_plates.append((lop_x1, yf + 1020.0, lop_x2, yf + 1340.0))
+        lop_lens.append((lop_x1 + 10.0, yf + 1265.0, lop_x2 - 10.0, yf + 1322.0))
+        if f == 1:
+            btn_centers.append((lop_cx, yf + 1150.0, "UP"))
+        elif f == geom["floors_count"]:
+            btn_centers.append((lop_cx, yf + 1150.0, "DOWN"))
+        else:
+            btn_centers.append((lop_cx, yf + 1195.0, "UP"))
+            btn_centers.append((lop_cx, yf + 1105.0, "DOWN"))
+
+    extrude_rects_on_front_plane(m, front_p, lop_plates, oz2, oz2 + 16.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_CAR_STAINLESS)
+    extrude_rects_on_front_plane(m, front_p, lop_lens, oz2 + 16.0, oz2 + 20.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_PLAQUE_BG)
+    for bx, by, _ in btn_centers:
+        extrude_cylinder_on_front_plane(m, front_p, bx, by, 21.0, oz2 + 16.0, oz2 + 22.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_PLAQUE_DIGIT)
+    for bx, by, direction in btn_centers:
+        if direction == "UP":
+            tri = [(bx, by + 13.0), (bx - 12.0, by - 9.0), (bx + 12.0, by - 9.0)]
+        else:
+            tri = [(bx, by - 13.0), (bx - 12.0, by + 9.0), (bx + 12.0, by + 9.0)]
+        extrude_polygon_on_front_plane(m, front_p, tri, oz2 + 22.0, oz2 + 28.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_CAR_STAINLESS)
+
+    # 4c. 1F Fire Recall Switch Box (Cmd.FireRecall) above 1F LOP with protective glass cover
+    f1_y = geom["floor_elevations_mm"][1]
+    extrude_box_on_front_plane(m, front_p, ldw_x2, f1_y + 1420.0, ldw_x2 + 90.0, f1_y + 1570.0, oz2, oz2 + 36.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_FIRE_RED)
+    extrude_cylinder_on_front_plane(m, front_p, ldw_x2 + 45.0, f1_y + 1495.0, 16.0, oz2 + 30.0, oz2 + 39.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_RUBBER_DARK)
+    extrude_box_on_front_plane(
+        m, front_p,
+        ldw_x2 + 8.0, f1_y + 1428.0, ldw_x2 + 82.0, f1_y + 1562.0,
+        oz2 + 39.0, oz2 + FIRE_BOX_PROTRUSION_Z_MM, merge=False,
+    )
+    prev = apply_color_to_new_bodies(m, prev, MAT_GLASS_BLUE)
+
+    # 4d. Pit Emergency Stop Station on inner face of front-left column (clear of car/doors/buffers)
+    extrude_box_on_top_plane(m, top_p, ix1, 790.0, ix1 + 38.0, 885.0, -650.0, -490.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SAFETY_YELLOW)
+    extrude_cylinder_on_right_plane(m, right_p, -570.0, 837.5, 22.0, ix1 + 38.0, ix1 + 60.0, merge=False)
+    apply_color_to_new_bodies(m, prev, MAT_FIRE_RED)
 
     # 5. Static Landing_Center_X plane (X = landing_doorway.center_x_mm) for decoupled hall door mates
     create_offset_ref_plane(m, right_p, s["ldw_cx"], "Landing_Center_X")
@@ -997,7 +1255,7 @@ def build_pit_buffers(sw_app: Any, geom: dict[str, Any]) -> dict[str, Any]:
     cwt_cx, cwt_cz = geom["counterweight"]["cx"], geom["counterweight"]["cz"]
 
     m = new_part_doc(sw_app)
-    _, top_p, _ = get_ref_planes(m)
+    _, top_p, right_p = get_ref_planes(m)
     apply_part_color(m, MAT_SAFETY_YELLOW)
 
     # Car pit buffer: pedestal + stacked spring coils + dark rubber impact cap
@@ -1020,7 +1278,25 @@ def build_pit_buffers(sw_app: Any, geom: dict[str, Any]) -> dict[str, Any]:
     prev = snapshot_body_names(m)
     extrude_cylinder_on_top_plane(m, top_p, car_cx, car_cz, 120.0, pit_y + 1250.0, -200.0, merge=False)
     extrude_cylinder_on_top_plane(m, top_p, cwt_cx, cwt_cz, 92.0, pit_y + 1250.0, -200.0, merge=False)
-    apply_color_to_new_bodies(m, prev, MAT_RUBBER_DARK)
+    prev = apply_color_to_new_bodies(m, prev, MAT_RUBBER_DARK)
+
+    # Pit Overspeed Governor Tension Sheave & Weight (aligned beneath machine-room governor at X=-960, Z=+340)
+    gov_x, gov_z, tens_y = -960.0, 340.0, -1120.0
+    extrude_box_on_top_plane(m, top_p, gov_x - 100.0, gov_z - 130.0, gov_x + 100.0, gov_z + 130.0, pit_y, pit_y + 40.0, merge=False)
+    extrude_box_on_top_plane(m, top_p, gov_x - 45.0, gov_z - 65.0, gov_x + 45.0, gov_z + 65.0, pit_y + 80.0, pit_y + 240.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_CAST_IRON)
+
+    extrude_box_on_top_plane(m, top_p, gov_x - 90.0, gov_z - 40.0, gov_x - 50.0, gov_z + 40.0, pit_y + 40.0, tens_y + 60.0, merge=False)
+    extrude_box_on_top_plane(m, top_p, gov_x + 50.0, gov_z - 40.0, gov_x + 90.0, gov_z + 40.0, pit_y + 40.0, tens_y + 60.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_CAR_FRAME_DARK)
+
+    extrude_cylinder_on_right_plane(m, right_p, tens_y, gov_z, 108.0, gov_x - 22.0, gov_x + 22.0, merge=False)
+    extrude_cylinder_on_right_plane(m, right_p, tens_y, gov_z, 120.0, gov_x - 32.0, gov_x - 20.0, merge=True)
+    extrude_cylinder_on_right_plane(m, right_p, tens_y, gov_z, 120.0, gov_x + 20.0, gov_x + 32.0, merge=True)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SAFETY_YELLOW)
+
+    extrude_cylinder_on_right_plane(m, right_p, tens_y, gov_z, 20.0, gov_x - 80.0, gov_x + 80.0, merge=False)
+    apply_color_to_new_bodies(m, prev, MAT_GUIDE_RAIL)
 
     return verify_and_save_part(sw_app, m, "PitBuffers.SLDPRT")
 
@@ -1092,7 +1368,26 @@ def build_guide_rails(sw_app: Any, geom: dict[str, Any]) -> dict[str, Any]:
         yf = geom["floor_elevations_mm"][f]
         extrude_box_on_top_plane(m, top_p, ix1 + 2.0, cz1 + 10.0, lx1, cz2 - 10.0, yf - 110.0, yf - 40.0, merge=False)
         extrude_box_on_top_plane(m, top_p, wx1 + 10.0, iz1 + 2.0, wx2 - 10.0, bz1, yf - 110.0, yf - 40.0, merge=False)
-    apply_color_to_new_bodies(m, prev, MAT_SHAFT_STEEL)
+        # Leveling vane mounting arm forward of left car guide rail (Z=+20..+90)
+        extrude_box_on_top_plane(m, top_p, lx1, cz2, lx1 + 60.0, 90.0, yf + 2320.0, yf + 2380.0, merge=False)
+    # Upper & Lower Overtravel Limit Switch brackets behind left car guide rail (Z=-180..-120)
+    for lim_y1, lim_y2 in [(14580.0, 14650.0), (-200.0, -130.0)]:
+        extrude_box_on_top_plane(m, top_p, lx1, -180.0, lx1 + 60.0, cz1, lim_y1, lim_y2, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SHAFT_STEEL)
+
+    # 6. 5-Floor Magnetic/Optical Leveling Vanes (SimSensor.AtLevel) cleanly straddled by Car sensor
+    for f in range(1, geom["floors_count"] + 1):
+        yf = geom["floor_elevations_mm"][f]
+        extrude_box_on_top_plane(m, top_p, -960.0, 80.0, -885.0, 90.0, yf + 2250.0, yf + 2450.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SENSOR_BLUE)
+
+    # 7. Upper & Lower Overtravel Limit Switches (SimSensor.UpperLimit / LowerLimit)
+    for lim_y1, lim_y2 in [(14550.0, 14680.0), (-230.0, -100.0)]:
+        extrude_box_on_top_plane(m, top_p, -995.0, -210.0, -915.0, -145.0, lim_y1, lim_y2, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SAFETY_YELLOW)
+    for lim_y1, lim_y2 in [(14585.0, 14645.0), (-195.0, -135.0)]:
+        extrude_box_on_top_plane(m, top_p, -915.0, -185.0, -898.0, -165.0, lim_y1, lim_y2, merge=False)
+    apply_color_to_new_bodies(m, prev, MAT_FIRE_RED)
 
     return verify_and_save_part(sw_app, m, "GuideRails.SLDPRT")
 
@@ -1260,6 +1555,58 @@ def build_traction_base(sw_app: Any, geom: dict[str, Any]) -> dict[str, Any]:
         r["radius_mm"],
         world_rope_zs,
     )
+    prev = apply_color_to_new_bodies(m, prev, MAT_WIRE_ROPE)
+
+    # 6b. Machine-Room Siemens S7-1500 PLC Control Cabinet (X[-1080,-540], Z[-860,-420], Y[16400,17900])
+    extrude_box_on_top_plane(m, top_p, -1080.0, -860.0, -540.0, -420.0, deck_y, deck_y + 100.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_RUBBER_DARK)
+    extrude_box_on_top_plane(m, top_p, -1080.0, -860.0, -540.0, -420.0, deck_y + 100.0, deck_y + 1500.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_CABINET_GREY)
+    extrude_box_on_front_plane(m, front_p, -1070.0, deck_y + 1340.0, -550.0, deck_y + 1460.0, -420.0, -408.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SIEMENS_TEAL)
+    extrude_box_on_front_plane(m, front_p, -1010.0, deck_y + 920.0, -710.0, deck_y + 1160.0, -420.0, -405.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_PLAQUE_BG)
+    # Cabinet status LEDs (Green Run, Amber Standby, Red Fault)
+    extrude_cylinder_on_front_plane(m, front_p, -960.0, deck_y + 840.0, 16.0, -420.0, -404.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_BTN_GREEN)
+    extrude_cylinder_on_front_plane(m, front_p, -880.0, deck_y + 840.0, 16.0, -420.0, -404.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_PLAQUE_DIGIT)
+    extrude_cylinder_on_front_plane(m, front_p, -800.0, deck_y + 840.0, 16.0, -420.0, -404.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_FIRE_RED)
+    # Cabinet E-Stop mushroom & main disconnect rotary switch & ventilation louvers
+    extrude_box_on_front_plane(m, front_p, -675.0, deck_y + 980.0, -595.0, deck_y + 1060.0, -420.0, -410.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SAFETY_YELLOW)
+    extrude_cylinder_on_front_plane(m, front_p, -635.0, deck_y + 1020.0, 22.0, -410.0, -388.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_FIRE_RED)
+    extrude_box_on_front_plane(m, front_p, -660.0, deck_y + 755.0, -610.0, deck_y + 805.0, -420.0, -396.0, merge=False)
+    for k in range(4):
+        ly = deck_y + 220.0 + k * 55.0
+        extrude_box_on_front_plane(m, front_p, -1020.0, ly, -600.0, ly + 22.0, -420.0, -410.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_CAR_FRAME_DARK)
+
+    # 6c. Machine-Room Overspeed Governor (X=-960, Z=+340, Y_axle=16660, Ø240) + Twin Ø8 Governor Ropes
+    gov_x, gov_z, gov_y, tens_y = -960.0, 340.0, deck_y + 260.0, -1120.0
+    extrude_box_on_top_plane(m, top_p, gov_x - 115.0, gov_z - 170.0, gov_x - 55.0, gov_z + 170.0, deck_y, deck_y + 40.0, merge=False)
+    extrude_box_on_top_plane(m, top_p, gov_x + 55.0, gov_z - 170.0, gov_x + 115.0, gov_z + 170.0, deck_y, deck_y + 40.0, merge=False)
+    extrude_box_on_top_plane(m, top_p, gov_x - 105.0, gov_z - 45.0, gov_x - 55.0, gov_z + 45.0, deck_y + 40.0, gov_y + 60.0, merge=False)
+    extrude_box_on_top_plane(m, top_p, gov_x + 55.0, gov_z - 45.0, gov_x + 105.0, gov_z + 45.0, deck_y + 40.0, gov_y + 60.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_CAST_IRON)
+
+    extrude_cylinder_on_right_plane(m, right_p, gov_y, gov_z, 108.0, gov_x - 22.0, gov_x + 22.0, merge=False)
+    extrude_cylinder_on_right_plane(m, right_p, gov_y, gov_z, 120.0, gov_x - 32.0, gov_x - 20.0, merge=True)
+    extrude_cylinder_on_right_plane(m, right_p, gov_y, gov_z, 120.0, gov_x + 20.0, gov_x + 32.0, merge=True)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SAFETY_YELLOW)
+
+    extrude_cylinder_on_right_plane(m, right_p, gov_y, gov_z, 22.0, gov_x - 95.0, gov_x + 95.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_GUIDE_RAIL)
+
+    # Overspeed electrical trip switch box on governor right pedestal
+    extrude_box_on_top_plane(m, top_p, gov_x + 55.0, gov_z + 55.0, gov_x + 130.0, gov_z + 140.0, deck_y + 160.0, deck_y + 280.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_FIRE_RED)
+
+    # Twin Ø8 mm full-shaft governor wire ropes running from Pit Tension Sheave (Y=-1120) to Governor (Y=16660)
+    extrude_cylinder_on_top_plane(m, top_p, gov_x, gov_z - 116.0, 4.0, tens_y, gov_y, merge=False)
+    extrude_cylinder_on_top_plane(m, top_p, gov_x, gov_z + 116.0, 4.0, tens_y, gov_y, merge=False)
     apply_color_to_new_bodies(m, prev, MAT_WIRE_ROPE)
 
     # 7. Reference planes & axis for TractionSheave axle
@@ -1365,7 +1712,7 @@ def build_car_frame(sw_app: Any, geom: dict[str, Any]) -> dict[str, Any]:
     dw_hw = c["doorway_w"] / 2.0
 
     m = new_part_doc(sw_app)
-    front_p, top_p, _ = get_ref_planes(m)
+    front_p, top_p, right_p = get_ref_planes(m)
     apply_part_color(m, MAT_CAR_STAINLESS)
 
     # 1. Hollow stainless cabin with front doorway opening
@@ -1403,8 +1750,84 @@ def build_car_frame(sw_app: Any, geom: dict[str, Any]) -> dict[str, Any]:
     for y1, y2 in [(60.0, 240.0), (c["h"] - 40.0, sling_top - 40.0)]:
         extrude_polygon_on_top_plane(m, top_p, left_shoe_poly, y1, y2, merge=False)
         extrude_polygon_on_top_plane(m, top_p, right_shoe_poly, y1, y2, merge=False)
+    # Car-side vertical overtravel limit cam (Z_world[-195,-160] -> Z_local[-145,-110], clears switches by 8 mm)
+    extrude_box_on_top_plane(m, top_p, -hw - 40.0, -145.0, -hw, -110.0, 80.0, 2400.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_CAR_FRAME_DARK)
 
-    apply_color_to_new_bodies(m, prev, MAT_CAR_FRAME_DARK)
+    # 3. Car Operating Panel (COP) on left inner wall (X_local=-635 facing +X, Z_local[120,380] fully unobstructed)
+    cop_x = -(hw - wall)  # -635 mm
+    extrude_box_on_top_plane(m, top_p, cop_x, 120.0, cop_x + 18.0, 380.0, 840.0, 1920.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_HALL_DOOR_GREY)
+    # Top CPI floor/direction display window & amber segment accents
+    extrude_box_on_top_plane(m, top_p, cop_x + 18.0, 145.0, cop_x + 23.0, 355.0, 1725.0, 1890.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_PLAQUE_BG)
+    extrude_box_on_top_plane(m, top_p, cop_x + 23.0, 205.0, cop_x + 26.0, 295.0, 1775.0, 1840.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_PLAQUE_DIGIT)
+    # Overload warning red lamp & alarm buzzer speaker grille
+    extrude_cylinder_on_right_plane(m, right_p, 1655.0, 305.0, 20.0, cop_x + 18.0, cop_x + 28.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_FIRE_RED)
+    for by in (1635.0, 1655.0, 1675.0):
+        extrude_box_on_top_plane(m, top_p, cop_x + 18.0, 155.0, cop_x + 24.0, 255.0, by - 4.0, by + 4.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_RUBBER_DARK)
+    # 1F-5F Floor Call Buttons (5 tactile round buttons: amber bezel + stainless cap)
+    cop_floor_btns = [(1330.0, 305.0), (1330.0, 195.0), (1435.0, 305.0), (1435.0, 195.0), (1540.0, 250.0)]
+    for by, bz in cop_floor_btns:
+        extrude_cylinder_on_right_plane(m, right_p, by, bz, 24.0, cop_x + 18.0, cop_x + 24.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_PLAQUE_DIGIT)
+    for by, bz in cop_floor_btns:
+        extrude_cylinder_on_right_plane(m, right_p, by, bz, 17.0, cop_x + 24.0, cop_x + 29.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_CAR_STAINLESS)
+    # Door Open & Door Close buttons
+    extrude_cylinder_on_right_plane(m, right_p, 1190.0, 305.0, 24.0, cop_x + 18.0, cop_x + 24.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_BTN_GREEN)
+    extrude_cylinder_on_right_plane(m, right_p, 1190.0, 195.0, 24.0, cop_x + 18.0, cop_x + 24.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SENSOR_BLUE)
+    for bz in (305.0, 195.0):
+        extrude_cylinder_on_right_plane(m, right_p, 1190.0, bz, 17.0, cop_x + 24.0, cop_x + 29.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_CAR_STAINLESS)
+    # Emergency Stop Mushroom Button (yellow shroud + red stem & mushroom cap)
+    extrude_box_on_top_plane(m, top_p, cop_x + 18.0, 200.0, cop_x + 26.0, 300.0, 925.0, 1025.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SAFETY_YELLOW)
+    extrude_cylinder_on_right_plane(m, right_p, 975.0, 250.0, 14.0, cop_x + 26.0, cop_x + 39.0, merge=False)
+    extrude_cylinder_on_right_plane(m, right_p, 975.0, 250.0, 28.0, cop_x + 39.0, cop_x + 53.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_FIRE_RED)
+
+    # 4. Car-Top Inspection Control Box (Cmd.InspectionMode / InspectionUp / InspectionDown / E-Stop)
+    extrude_box_on_top_plane(m, top_p, -520.0, 150.0, -260.0, 390.0, c["h"], c["h"] + 125.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SAFETY_YELLOW)
+    extrude_cylinder_on_top_plane(m, top_p, -465.0, 270.0, 20.0, c["h"] + 125.0, c["h"] + 150.0, merge=False)
+    extrude_box_on_top_plane(m, top_p, -482.0, 263.0, -448.0, 277.0, c["h"] + 150.0, c["h"] + 164.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_RUBBER_DARK)
+    extrude_cylinder_on_top_plane(m, top_p, -395.0, 330.0, 18.0, c["h"] + 125.0, c["h"] + 152.0, merge=False)
+    extrude_cylinder_on_top_plane(m, top_p, -395.0, 210.0, 18.0, c["h"] + 125.0, c["h"] + 152.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_BTN_GREEN)
+    extrude_cylinder_on_top_plane(m, top_p, -315.0, 270.0, 24.0, c["h"] + 125.0, c["h"] + 162.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_FIRE_RED)
+
+    # 5. Car-Top U-Shaped Leveling Optical Sensor (straddles 5-floor leveling vanes with 5 mm Z clearance)
+    #    Z_local[115..160] = Z_world[65..110]; slot Z_local[125..145] = Z_world[75..95] around vane Z_world[80..90]
+    lvl_sensor_poly = [
+        (-hw, 115.0), (-hw - 60.0, 115.0), (-hw - 60.0, 125.0), (-hw - 20.0, 125.0),
+        (-hw - 20.0, 145.0), (-hw - 60.0, 145.0), (-hw - 60.0, 160.0), (-hw, 160.0),
+    ]
+    extrude_polygon_on_top_plane(m, top_p, lvl_sensor_poly, c["h"] + 10.0, c["h"] + 90.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SENSOR_BLUE)
+
+    # 6. Car-Bottom Dual Safety Gear Wedge Blocks (Y_local[260,440], 5 mm clearance on T-rails) + Governor Linkage
+    left_sg_poly = [
+        (-hw, -60.0), (-785.0, -60.0), (-785.0, -15.0), (-740.0, -15.0),
+        (-740.0, 15.0), (-785.0, 15.0), (-785.0, 60.0), (-hw, 60.0),
+    ]
+    right_sg_poly = [
+        (hw, -60.0), (hw, 60.0), (750.0, 60.0), (750.0, 15.0),
+        (710.0, 15.0), (710.0, -15.0), (750.0, -15.0), (750.0, -60.0),
+    ]
+    extrude_polygon_on_top_plane(m, top_p, left_sg_poly, 260.0, 440.0, merge=False)
+    extrude_polygon_on_top_plane(m, top_p, right_sg_poly, 260.0, 440.0, merge=False)
+    prev = apply_color_to_new_bodies(m, prev, MAT_SAFETY_YELLOW)
+    # Trigger linkage arm reaching toward governor rope #1 (stops 10 mm clear at Z_world=+210 vs rope Z=+224)
+    extrude_box_on_top_plane(m, top_p, -775.0, 60.0, -755.0, 260.0, 325.0, 365.0, merge=False)
+    apply_color_to_new_bodies(m, prev, MAT_FIRE_RED)
 
     return verify_and_save_part(sw_app, m, "CarFrame.SLDPRT")
 
@@ -1417,7 +1840,7 @@ def build_counterweight(sw_app: Any, geom: dict[str, Any]) -> dict[str, Any]:
     z_ext = cwt["shoe_z_ext"]  # 90
 
     m = new_part_doc(sw_app)
-    _, top_p, _ = get_ref_planes(m)
+    _, top_p, right_p = get_ref_planes(m)
     apply_part_color(m, MAT_SAFETY_YELLOW)
 
     # 1. Outer steel structural frame (bottom beam, top beam with hitch, front & back side channels)
@@ -1498,7 +1921,24 @@ def build_door_leaf(
     if is_car_door:
         bx1, bx2 = (-bumper_w, 0.0) if is_left else (0.0, bumper_w)
         extrude_box_on_top_plane(m, top_p, bx1, 2.0, bx2, t - 2.0, 0.0, h, merge=False)
-        apply_color_to_new_bodies(m, prev, MAT_RUBBER_DARK)
+        prev = apply_color_to_new_bodies(m, prev, MAT_RUBBER_DARK)
+
+        # Car Door Coupler Vane (门刀) on front face of CarDoorLeft (Z_world 710..762, clears hall interlock by 6 mm)
+        if is_left:
+            extrude_box_on_front_plane(m, front_p, -295.0, 1500.0, -175.0, 1980.0, t, t + 10.0, merge=False)
+            prev = apply_color_to_new_bodies(m, prev, MAT_CAR_FRAME_DARK)
+            extrude_box_on_front_plane(m, front_p, -278.0, 1520.0, -262.0, 1960.0, t + 10.0, t + CAR_DOOR_VANE_EXT_Z_MM, merge=False)
+            extrude_box_on_front_plane(m, front_p, -208.0, 1520.0, -192.0, 1960.0, t + 10.0, t + CAR_DOOR_VANE_EXT_Z_MM, merge=False)
+            apply_color_to_new_bodies(m, prev, MAT_SAFETY_YELLOW)
+    elif is_left:
+        # Hall Door Mechanical Interlock Rollers & Latch Hook on back face of HallDoorLeft (Z_world 768..820)
+        extrude_box_on_front_plane(m, front_p, -300.0, 1640.0, -170.0, 2060.0, -12.0, 0.0, merge=False)
+        prev = apply_color_to_new_bodies(m, prev, MAT_CAR_FRAME_DARK)
+        extrude_cylinder_on_front_plane(m, front_p, -255.0, 1740.0, 16.0, -HALL_DOOR_LOCK_EXT_Z_MM, -12.0, merge=False)
+        extrude_cylinder_on_front_plane(m, front_p, -215.0, 1740.0, 16.0, -HALL_DOOR_LOCK_EXT_Z_MM, -12.0, merge=False)
+        prev = apply_color_to_new_bodies(m, prev, MAT_SAFETY_YELLOW)
+        extrude_box_on_front_plane(m, front_p, -265.0, 1900.0, -205.0, 2040.0, -36.0, -12.0, merge=False)
+        apply_color_to_new_bodies(m, prev, MAT_FIRE_RED)
 
     return verify_and_save_part(sw_app, m, filename)
 
@@ -1555,7 +1995,7 @@ def get_rope_length_dim(comp: Any, feat_name: str) -> Any:
     return get_feature_first_dim(feat)
 
 
-def build_assembly(sw_app: Any, spec_path: str = SPEC_PATH) -> str:
+def build_assembly(sw_app: Any, spec_path: str = SPEC_PATH, assemble_only: bool = False) -> str:
     pythoncom, win32 = _import_com()
     spec = load_dimensions(spec_path)
     geom = derive_geometry(spec)
@@ -1575,62 +2015,53 @@ def build_assembly(sw_app: Any, spec_path: str = SPEC_PATH) -> str:
     init_cwt_y = geom["travel_mm"] - init_car_y
     init_car_rope_len, init_cwt_rope_len = compute_rope_lengths_mm(geom, init_car_y)
 
-    # 1. Build all 13 unique 1:1 parts strictly from specs/dimensions.yaml
-    build_shaft_frame(sw_app, geom)
-    build_pit_buffers(sw_app, geom)
-    build_guide_rails(sw_app, geom)
-    build_traction_base(sw_app, geom)
-    build_traction_sheave(sw_app, geom)
-    build_car_frame(sw_app, geom)
-    build_counterweight(sw_app, geom)
-    build_door_leaf(sw_app, geom, "CarDoorLeft.SLDPRT", is_left=True, is_car_door=True)
-    build_door_leaf(sw_app, geom, "CarDoorRight.SLDPRT", is_left=False, is_car_door=True)
-    build_door_leaf(sw_app, geom, "HallDoorLeft.SLDPRT", is_left=True, is_car_door=False)
-    build_door_leaf(sw_app, geom, "HallDoorRight.SLDPRT", is_left=False, is_car_door=False)
-    build_dynamic_ropes(
-        sw_app, geom, "CarRopes.SLDPRT",
-        drv.get("car_ropes_length_feature", "CarRope_Extrude"), "CarRope_Len", init_car_rope_len,
-    )
-    build_dynamic_ropes(
-        sw_app, geom, "CwtRopes.SLDPRT",
-        drv.get("cwt_ropes_length_feature", "CwtRope_Extrude"), "CwtRope_Len", init_cwt_rope_len,
-    )
+    # 1. Build all 13 unique 1:1 parts strictly from specs/dimensions.yaml (unless --assemble-only)
+    if not assemble_only:
+        build_shaft_frame(sw_app, geom)
+        build_pit_buffers(sw_app, geom)
+        build_guide_rails(sw_app, geom)
+        build_traction_base(sw_app, geom)
+        build_traction_sheave(sw_app, geom)
+        build_car_frame(sw_app, geom)
+        build_counterweight(sw_app, geom)
+        build_door_leaf(sw_app, geom, "CarDoorLeft.SLDPRT", is_left=True, is_car_door=True)
+        build_door_leaf(sw_app, geom, "CarDoorRight.SLDPRT", is_left=False, is_car_door=True)
+        build_door_leaf(sw_app, geom, "HallDoorLeft.SLDPRT", is_left=True, is_car_door=False)
+        build_door_leaf(sw_app, geom, "HallDoorRight.SLDPRT", is_left=False, is_car_door=False)
+        build_dynamic_ropes(
+            sw_app, geom, "CarRopes.SLDPRT",
+            drv.get("car_ropes_length_feature", "CarRope_Extrude"), "CarRope_Len", init_car_rope_len,
+        )
+        build_dynamic_ropes(
+            sw_app, geom, "CwtRopes.SLDPRT",
+            drv.get("cwt_ropes_length_feature", "CwtRope_Extrude"), "CwtRope_Len", init_cwt_rope_len,
+        )
 
-    # 2. Pre-open all 13 parts so AddComponent5 is instant and reliable
-    part_names = [
-        "ShaftFrame.SLDPRT",
-        "PitBuffers.SLDPRT",
-        "GuideRails.SLDPRT",
-        "TractionBase.SLDPRT",
-        "TractionSheave.SLDPRT",
-        "CarFrame.SLDPRT",
-        "Counterweight.SLDPRT",
-        "CarDoorLeft.SLDPRT",
-        "CarDoorRight.SLDPRT",
-        "HallDoorLeft.SLDPRT",
-        "HallDoorRight.SLDPRT",
-        "CarRopes.SLDPRT",
-        "CwtRopes.SLDPRT",
-    ]
-    opened_titles = [
-        com_get(sw_app.OpenDoc(os.path.join(PARTS_DIR, pn), 1), "GetTitle")
-        for pn in part_names
-    ]
-    part_planes = get_ref_planes(sw_app.ActiveDoc)
+    # 2. Read locale-aware part RefPlane names from one part without holding all 13 open at once
+    probe_doc = sw_app.OpenDoc(os.path.join(PARTS_DIR, "ShaftFrame.SLDPRT"), 1)
+    part_planes = get_ref_planes(probe_doc)
     front_p, top_p, right_p = part_planes[0], part_planes[1], part_planes[2]
+    sw_app.CloseDoc(com_get(probe_doc, "GetTitle"))
 
     # 3. Create flat top-level assembly using gb_assembly.asmdot
     asm = sw_app.NewDocument(ASM_TPL, 0, 0, 0)
+    asm_title = com_get(asm, "GetTitle")
     asm_planes = get_ref_planes(asm)
     asm_front, asm_top, asm_right = asm_planes[0], asm_planes[1], asm_planes[2]
     null_disp = make_null_dispatch()
 
-    def insert(part_file: str, x_mm: float, y_mm: float, z_mm: float) -> Any:
+    def insert(part_file: str, x_mm: float, y_mm: float, z_mm: float, keep_open: bool = False) -> Any:
+        p_path = os.path.join(PARTS_DIR, part_file)
+        p_doc = sw_app.OpenDoc(p_path, 1)
+        p_title = com_get(p_doc, "GetTitle") if p_doc is not None else None
+        sw_app.ActivateDoc(asm_title)
         comp = asm.AddComponent5(
-            os.path.join(PARTS_DIR, part_file),
+            p_path,
             0, "", False, "",
             x_mm / 1000.0, y_mm / 1000.0, z_mm / 1000.0,
         )
+        if p_title and not keep_open:
+            sw_app.CloseDoc(p_title)
         if comp is None:
             raise RuntimeError(f"AddComponent5 failed for {part_file}")
         return comp
@@ -1652,21 +2083,20 @@ def build_assembly(sw_app: Any, spec_path: str = SPEC_PATH) -> str:
     c_cdl = insert("CarDoorLeft.SLDPRT", c["cx"] - d["leaf_w"] / 2.0, init_car_y + d["leaf_h"] / 2.0, door_mid_z_car)
     c_cdr = insert("CarDoorRight.SLDPRT", c["cx"] + d["leaf_w"] / 2.0, init_car_y + d["leaf_h"] / 2.0, door_mid_z_car)
 
-    # Insert 5 floors of movable hall doors (10 components)
+    # Insert 5 floors of movable hall doors (10 components, opening each door template once)
     hall_lefts: dict[int, Any] = {}
     hall_rights: dict[int, Any] = {}
+    last_f = d["hall_floors"][-1]
     for f in d["hall_floors"]:
         yf = geom["floor_elevations_mm"][f]
-        hall_lefts[f] = insert("HallDoorLeft.SLDPRT", d["hall_cx"] - d["leaf_w"] / 2.0, yf + d["leaf_h"] / 2.0, door_mid_z_hall)
-        hall_rights[f] = insert("HallDoorRight.SLDPRT", d["hall_cx"] + d["leaf_w"] / 2.0, yf + d["leaf_h"] / 2.0, door_mid_z_hall)
+        hall_lefts[f] = insert("HallDoorLeft.SLDPRT", d["hall_cx"] - d["leaf_w"] / 2.0, yf + d["leaf_h"] / 2.0, door_mid_z_hall, keep_open=(f != last_f))
+    for f in d["hall_floors"]:
+        yf = geom["floor_elevations_mm"][f]
+        hall_rights[f] = insert("HallDoorRight.SLDPRT", d["hall_cx"] + d["leaf_w"] / 2.0, yf + d["leaf_h"] / 2.0, door_mid_z_hall, keep_open=(f != last_f))
 
     # Insert dynamic telescoping wire ropes near world positions
     c_car_ropes = insert("CarRopes.SLDPRT", r["car_x"], r["car_top_y"] - init_car_rope_len / 2.0, r["z_center"])
     c_cwt_ropes = insert("CwtRopes.SLDPRT", r["cwt_x"], r["cwt_top_y"] - init_cwt_rope_len / 2.0, r["z_center"])
-
-    # Close standalone part windows
-    for title in opened_titles:
-        sw_app.CloseDoc(title)
 
     # Unfix ShaftFrame so its part origin aligns identically to Assembly World Origin
     asm.ClearSelection2(True)
@@ -1845,4 +2275,4 @@ if __name__ == "__main__":
         _, _win32 = _import_com()
         sw_obj = _win32.Dispatch("SldWorks.Application")
         sw_obj.Visible = True
-    build_assembly(sw_obj)
+    build_assembly(sw_obj, assemble_only=("--assemble-only" in sys.argv))
