@@ -46,6 +46,12 @@
 *.fld
 *.RES
 *.res
+*.gsz
+*.GSZ
+*.GVL
+*.gvl
+*-BenchMark-Solver*
+PerformanceLog.txt
 *.OUT
 *.LOG
 *.ERR
