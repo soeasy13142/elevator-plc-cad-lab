@@ -39,7 +39,7 @@ Built with a **Contract-First + ADR (Architecture Decision Records) + AI Agent /
 
 | Domain | Verified Benchmark | Evidence |
 | --- | --- | --- |
-| **PLC Control & Safety** | TIA Portal V21.1 native compile **`0 Error / 0 Warning`**; **`TC-01 ~ TC-16` 16/16 PASS** on `S7-PLCSIM Advanced V9.0`; `DB100` (84 B) RTT **`0.26 ms`** (`0/20` drops) | [`plc/src/`](./plc/src/) · [`.zap21` archive](./plc/archive/FiveFloorElevator_S7_1500.zap21) |
+| **PLC Control & Safety** | **`1,410 LOC`** modular S7-1500 `SCL` (8 sources / 12 TIA blocks), TIA Portal V21.1 native compile **`0 Error / 0 Warning`**; **`TC-01 ~ TC-16` 16/16 PASS** on `S7-PLCSIM Advanced V9.0`; `DB100` (84 B) RTT **`0.26 ms`** (`0/20` drops) | [`plc/src/`](./plc/src/) · [`.zap21` archive](./plc/archive/FiveFloorElevator_S7_1500.zap21) |
 | **1:1 Parametric CAD** | SOLIDWORKS 2026 **13 parts / 21 instances**, **`0` interferences** across 1F/3F/5F poses; 50-step COM `EditRebuild3` mean **`126.51 ms` (`7.90 FPS`)** with live ropes | [`cad/assemblies/`](./cad/assemblies/) · [`cad/scripts/`](./cad/scripts/) |
 | **L2 Live Co-Simulation** | **`L2-01 ~ L2-06` 6/6 PASS** (`47.04 s`); max 3D world-coordinate error **`0.005 mm`** across 11 checkpoints; **`4.28 FPS`** closed-loop; **`0`** safety interlock violations | [`bridge/`](./bridge/README.md) · [`Phase 2 Report`](./docs/eval/phase2-l2-cosim-report.md) |
 | **Static FEA & Optimization** | **3 load-bearing parts × 5 load cases ALL PASS** (`<= 0.0102%` reaction force error); traction bedframe optimized: stress **`115.49 → 35.67 MPa (-69.1%)`**, deflection **`1.927 → 0.109 mm (-94.4%)`**, `FOS` **`2.17 → 7.01`** | [`cad/fea/`](./cad/fea/README.md) · [`Phase 3A FEA Report`](./docs/eval/phase3a-fea-report.md) |
@@ -62,13 +62,190 @@ Built with a **Contract-First + ADR (Architecture Decision Records) + AI Agent /
 
 ## Visual Deliverables & Live Software Captures
 
-### 1. Siemens TIA Portal V21.1 · S7-1500 Modular SCL & Zero-Error Build
+### 1. Siemens S7-1500 PLC Control System Deep-Dive (TIA Portal V21.1 · 1,410 LOC Modular SCL + S7-PLCSIM Advanced V9.0)
+
+Designed from scratch for **`CPU 1511-1 PN` (`6ES7 511-1AK01-0AB0/V2.5`)**, the PLC program comprises **8 plain-text sources / 12 TIA Portal blocks (including 4 Instance DBs) totaling `1,410 lines` of structured `SCL` / `DB`**, compiling cleanly with **`0 Error / 0 Warning`** in TIA Portal V21.1 and passing all **16 automated Software-in-the-Loop (SIL) acceptance tests (`TC-01 ~ TC-16`)** on **`S7-PLCSIM Advanced V9.0`** over virtual PROFINET (`192.168.0.1`).
+
+#### 1.1 Deterministic Scan-Cycle Pipeline & Block Architecture (`OB30` + `OB1`)
+
+```mermaid
+flowchart LR
+    OB30["Cyclic_100ms (OB30)<br/>Deterministic 100 ms Tick"] -->|"Tick100msCount"| OB1["Main (OB1) Sweep<br/>Tick Delta &amp; Rising Edges"]
+    OB1 -->|"1. Kinematics / Ext Sensor"| VS["FB_VirtualShaft (FB4 · 194 LOC)<br/>1:1 Shaft Integration &amp; Telemetry"]
+    VS -->|"2. Fault/Insp/Fire Call Inhibit"| CQ["FB_CallQueue (FB1 · 122 LOC)<br/>5-Floor Call Latch &amp; Clear"]
+    CQ -->|"3. Active Call Queue"| DISP["FB_Dispatcher (FB2 · 203 LOC)<br/>Full-Collective &amp; 400mm Insert"]
+    DISP -->|"4. Direction &amp; Target"| FSM["FB_ElevatorFSM (FB3 · 600 LOC)<br/>11-State FSM / 7-Tier Priority / 5 Interlocks"]
+    FSM -->|"5. Outputs &amp; Heartbeat+1"| DB100["ElevatorIO_DB (DB100 · 84 B)<br/>Standard Non-Optimized DB"]
+```
+
+| Source File | TIA Block / Instance DB | Access Mode | LOC | Core Engineering Responsibilities |
+| --- | --- | --- | --- | --- |
+| [`Cyclic_100ms.scl`](./plc/src/Cyclic_100ms.scl) | `Cyclic_100ms [OB30]` | Optimized | `9` | Deterministic `100 ms` cyclic interrupt tick preventing host-scan timing drift |
+| [`Main.scl`](./plc/src/Main.scl) | `Main [OB1]` | Optimized | `181` | 8-step main sweep: first-scan tick sync, `SimReset`/`FaultReset` rising edges, `[0.5, 3.0]` scale clamp, safety call inhibit & live `Heartbeat` |
+| [`FB_CallQueue.scl`](./plc/src/FB_CallQueue.scl) | `FB_CallQueue [FB1]` / `DB1` | Optimized | `122` | 5-floor car/hall call latching, boundary guards (ignores `HallUp[5]` & `HallDown[1]`), same-floor reopen pulse & directional stop clearing |
+| [`FB_Dispatcher.scl`](./plc/src/FB_Dispatcher.scl) | `FB_Dispatcher [FB2]` / `DB3` | Optimized | `203` | Single-pass O(5) **Full-Collective** scheduler: same-direction intercept, peak/bottom reversal, `>= 400 mm` dynamic stoppable insertion & `LockTarget` anti-skip |
+| [`FB_ElevatorFSM.scl`](./plc/src/FB_ElevatorFSM.scl) | `FB_ElevatorFSM [FB3]` / `DB4` | Optimized | `600` | **11-state main FSM + 7-level safety arbitration**: 7-substate fire recall (safe brake stop before reversing), `200 ms` brake timing & 5 unconditional hard interlocks |
+| [`FB_VirtualShaft.scl`](./plc/src/FB_VirtualShaft.scl) | `FB_VirtualShaft [FB4]` / `DB5` | Optimized | `194` | Built-in 1:1 kinematics (`1000 / 200 / 300 mm/s`), anti-overshoot leveling capture, `UseExternalSensor` fault-injection switch & counterweight/sheave telemetry |
+| [`ElevatorIO_DB.db`](./plc/src/ElevatorIO_DB.db) | `ElevatorIO_DB [DB100]` | **Standard (Non-Opt.)** | `80` | Unified `84 B` electromechanical interface supporting both OPC UA symbolic access and single-packet S7 PUT/GET atomic snapshots |
+| [`ElevatorRuntime_DB.db`](./plc/src/ElevatorRuntime_DB.db) | `ElevatorRuntime_DB [DB2]` | Optimized | `21` | `OB30 → OB1` tick synchronization, edge history flags & FSM call-clear handoff |
 
 <p align="center">
   <img src="./docs/assets/tia_portal_s7_1500.png" alt="Siemens TIA Portal V21.1 project tree, FB_ElevatorFSM SCL editor, and 0 Error / 0 Warning compile output" width="96%" />
   <br />
-  <sub><b>TIA Portal V21.1 Live Capture</b>: <code>PLC_1 [CPU 1511-1 PN]</code> 12-block hierarchy, <code>FB_ElevatorFSM [FB3]</code> SCL state machine, and native compiler verification (<code>0 Errors, 0 Warnings</code>)</sub>
+  <sub><b>TIA Portal V21.1 Live Capture (Blocks &amp; Zero-Error Build)</b>: <code>PLC_1 [CPU 1511-1 PN]</code> 12-block hierarchy, <code>FB_ElevatorFSM [FB3]</code> SCL editor, and native compiler verification (<code>0 Errors, 0 Warnings</code>)</sub>
 </p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/tia_portal_db100_offset.png" alt="TIA Portal ElevatorIO_DB DB100 non-optimized byte offset table" width="100%" /><br />
+      <sub><b>DB100 Non-Optimized Layout</b>: Absolute byte/bit offsets (<code>Cmd 0.0</code>, <code>SimSensor 14.0</code>, <code>Actuator 26.0</code>, <code>Telemetry 36.0</code>) with full HMI/OPC UA accessibility</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/tia_portal_hw_config.png" alt="TIA Portal CPU 1511-1 PN hardware rack and PROFINET Ethernet IP 192.168.0.1" width="100%" /><br />
+      <sub><b>S7-1500 Hardware &amp; PROFINET Config</b>: Rack Slot 1 <code>CPU 1511-1 PN</code> device view and <code>PROFINET [X1]</code> IPv4 <code>192.168.0.1 / 255.255.255.0</code></sub>
+    </td>
+  </tr>
+</table>
+
+#### 1.2 11-State Elevator FSM, 7-Level Safety Priority & 5 Mandatory Hard Interlocks
+
+> **Safety Priority Hierarchy**: `SimReset` > `FAULT_ESTOP (99)` (E-Stop / Overtravel Latch) > `INSPECTION (90)` (200 mm/s Exclusive Jog) > `FIRE_RECALL (95)` (7-Substate Safe Reversal to 1F) > Level `Overload` (Hold Open + Buzzer) > `DoorSafetyEdge` (Light Curtain Reopen) > **Automatic Full-Collective**
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE : Power-up / SimReset (1F, Closed)
+    IDLE --> DOOR_OPENING : Same-Floor Call / DoorOpenBtn
+    IDLE --> PREPARE_RUN : Remote Target &amp; DoorClosedLimit
+    IDLE --> DOOR_CLOSING : Remote Target &amp; Door Open
+
+    DOOR_OPENING --> DOOR_HOLD : DoorOpenedLimit (>=445mm)
+    DOOR_HOLD --> DOOR_CLOSING : 3.0s Timeout / DoorCloseBtn
+    DOOR_HOLD --> DOOR_HOLD : Same-Floor / OpenBtn / SafetyEdge / Overload
+
+    DOOR_CLOSING --> DOOR_OPENING : OpenBtn / Same-Dir Call / SafetyEdge / Overload
+    DOOR_CLOSING --> IDLE : DoorClosedLimit &amp; No Target
+    DOOR_CLOSING --> PREPARE_RUN : DoorClosedLimit &amp; Target &amp; !Overload
+
+    PREPARE_RUN --> RUN_HIGH : 200ms Brake Delay &amp; Dist > 400mm
+    PREPARE_RUN --> RUN_LOW : 200ms Brake Delay &amp; Dist <= 400mm
+    RUN_HIGH --> RUN_LOW : Dynamic Dist <= 400mm (LockTarget)
+    RUN_LOW --> LEVEL_STOP : |CarPos - TargetPos| <= 10mm
+    LEVEL_STOP --> DOOR_OPENING : 200ms Brake Settle &amp; Clear Call
+
+    state "Tier 2 Industrial Safety Modes (Preemptive)" as T2 {
+        FAULT_ESTOP : 99 E-Stop / Overtravel Latch — Cut All Outputs + Buzzer, Manual FaultReset Required
+        INSPECTION : 90 Inspection — Auto Inhibited, Exclusive 200mm/s Up/Down Jog
+        FIRE_RECALL : 95 Fire Recall — 200ms Brake Stabilize Before Reversing Express to 1F Open
+    }
+```
+
+<details>
+<summary>View Core SCL Excerpt ①: <code>FB_ElevatorFSM.scl</code> — 5 Unconditional Final-Stage Hard Safety Interlocks (L540–L578)</summary>
+
+```iecst
+// 1. MotorUp & MotorDown strict mutual exclusion
+IF #cmdMotorUp AND #cmdMotorDown THEN
+    #cmdMotorUp := FALSE; #cmdMotorDown := FALSE;
+    #cmdSpeedHigh := FALSE; #cmdSpeedLow := FALSE; #cmdBrakeRelease := FALSE;
+END_IF;
+
+// 2. Travel soft limits [0.0, 12000.0] mm
+IF #CarPos_mm <= #TRAVEL_MIN_MM THEN #cmdMotorDown := FALSE; END_IF;
+IF #CarPos_mm >= #TRAVEL_MAX_MM THEN #cmdMotorUp := FALSE; END_IF;
+
+// 3. Door-closed interlock: never release brake or drive traction unless door is closed
+IF NOT #DoorClosedLimit THEN
+    #cmdMotorUp := FALSE; #cmdMotorDown := FALSE;
+    #cmdSpeedHigh := FALSE; #cmdSpeedLow := FALSE; #cmdBrakeRelease := FALSE;
+END_IF;
+
+// 4. DoorOpenCmd & DoorCloseCmd strict mutual exclusion
+IF #cmdDoorOpen AND #cmdDoorClose THEN #cmdDoorClose := FALSE; END_IF;
+
+// 5. Never open door while moving, brake released, or outside leveling zone
+IF #cmdMotorUp OR #cmdMotorDown OR #cmdBrakeRelease OR (NOT #AtLevel) THEN
+    #cmdDoorOpen := FALSE;
+END_IF;
+```
+</details>
+
+<details>
+<summary>View Core SCL Excerpt ②: <code>FB_Dispatcher.scl</code> — Full-Collective 400 mm Deceleration-Distance Dynamic Insertion (L89–L152)</summary>
+
+```iecst
+#floorPos := INT_TO_REAL(#i - 1) * #FLOOR_HEIGHT_MM;
+
+// Already-committed target stays eligible; newly inserted calls require >= 400 mm braking distance
+IF NOT #IsMoving THEN
+    #canStopUp := #i > #CurrentFloor;
+    #canStopDown := #i < #CurrentFloor;
+ELSE
+    IF (#CurrentDirection = 1) AND (#i = #CurrentTargetFloor) AND (#floorPos >= (#CarPos_mm - #LEVEL_TOL_MM)) THEN
+        #canStopUp := TRUE;
+    ELSE
+        #canStopUp := (#floorPos - #CarPos_mm) >= #DECEL_DIST_MM;  // >= 400.0 mm
+    END_IF;
+
+    IF (#CurrentDirection = -1) AND (#i = #CurrentTargetFloor) AND (#floorPos <= (#CarPos_mm + #LEVEL_TOL_MM)) THEN
+        #canStopDown := TRUE;
+    ELSE
+        #canStopDown := (#CarPos_mm - #floorPos) >= #DECEL_DIST_MM;
+    END_IF;
+END_IF;
+
+// Target locked during RUN_LOW / LEVEL_STOP to prevent floor skip on deceleration handoff
+IF #LockTarget THEN
+    #outDir := #CurrentDirection;
+    #outTarget := #CurrentTargetFloor;
+END_IF;
+```
+</details>
+
+#### 1.3 `ElevatorIO_DB (DB100, 84 Bytes)` Non-Optimized Memory Layout & Zero-Breaking Alignment Upgrade
+
+Configured with `{ S7_Optimized_Access := 'FALSE' }` (`Standard` layout) for dual compatibility with OPC UA and single-packet `84 B` S7 PUT/GET reads (`0.26 ms` RTT). When upgrading from `v1.0` to `v1.1` (adding Tier 2 safety controls), **`InspectionUp / InspectionDown / FaultReset` reclaimed unused even-byte alignment padding bits `12.6 / 12.7 / 13.0`**, preserving all downstream offsets and the exact `84 B` frame size with zero breaking changes:
+
+| Section | Symbolic Path | S7 Data Type | Absolute Offset | Size | Purpose |
+| --- | --- | --- | --- | --- | --- |
+| **`Cmd`** (14 B) | `CarCall[1..5]` / `HallUp[1..5]` / `HallDown[1..5]` | `Array[1..5] of Bool × 3` | `0.0` / `2.0` / `4.0` | 6 B | 1F–5F car & hall call inputs (invalid ends ignored) |
+| `Cmd` | `DoorOpenBtn` / `DoorCloseBtn` / `SystemEnable` / `SimReset` | `Bool × 4` | `6.0 .. 6.3` | 2 B | Manual door controls, auto enable & hard simulation reset |
+| `Cmd` | `SimTimeScale` | `Real` | `8.0` | 4 B | Simulation speed multiplier (clamped `[0.5, 3.0]`) |
+| `Cmd` | `UseExternalSensor` .. `InspectionMode` | `Bool × 6` | `12.0 .. 12.5` | 6 bits | Ext-sensor switch + SafetyEdge / Overload / Fire / E-Stop / Inspection |
+| `Cmd` | **`InspectionUp` / `InspectionDown` / `FaultReset`** *(v1.1 zero-breaking)* | `Bool × 3` | **`12.6 / 12.7 / 13.0`** | Reclaimed pad | Exclusive low-speed jog & manual E-Stop/overtravel fault reset |
+| **`SimSensor`** (12 B) | `CarPos_mm` / `DoorOpen_mm` / `CurrentFloor` | `Real / Real / Int` | `14.0` / `18.0` / `22.0` | 10 B | Internal `FB_VirtualShaft` state or external fault-injection input |
+| `SimSensor` | `AtLevel` / `DoorClosedLimit` / `DoorOpenedLimit` / `UpperLimit` / `LowerLimit` | `Bool × 5` | `24.0 .. 24.4` | 2 B | Leveling zone (`±10 mm`), door limits & overtravel (`>=12150`/`<=-150`) |
+| **`Actuator`** (10 B) | `MotorUp` .. `DoorCloseCmd` | `Bool × 7` | `26.0 .. 26.6` | 2 B | Final interlock-verified traction, brake & door commands |
+| `Actuator` | `CarCallLamp[1..5]` / `HallUpLamp[1..5]` / `HallDownLamp[1..5]` / `AlarmBuzzer` | `Bool[5]×3 + Bool` | `28.0`..`34.0` | 8 B | Latched call registration lamps & overload/fault alarm buzzer |
+| **`Telemetry`** (48 B) | `CarPos_mm` / `CwtPos_mm` / `CarDoorOpen_mm` / `HallDoorOpen_mm[1..5]` / `SheaveAngle_deg` | `Real × 9` | `36.0 .. 68.0` | 36 B | 1:1 millimeter & degree pose fed directly to SOLIDWORKS COM |
+| `Telemetry` | `CurrentFloor` / `TargetFloor` / `Direction` / `StateCode` / `Heartbeat` | `Int×4 + DInt` | `72.0 .. 80.0` | 12 B | Live HMI status, FSM diagnostics & scan liveness counter (`84 B` total) |
+
+#### 1.4 `S7-PLCSIM Advanced V9.0` Live SIL Verification (`TC-01 ~ TC-16` 16/16 ALL PASS)
+
+<p align="center">
+  <img src="./docs/assets/plcsim_adv_tc16_pass.png" alt="S7-PLCSIM Advanced V9.0 running in green RUN mode side-by-side with all 16 TC-01~TC-16 SIL tests passing" width="96%" />
+  <br />
+  <sub><b>Live SIL Acceptance on S7-PLCSIM Advanced V9.0</b>: Left virtual S7-1500 (<code>X1: 192.168.0.1</code>) in green <code>RUN</code> mode; right terminal executing <code>verify_plcsim_tc.py</code> with sub-millisecond <code>DB100</code> benchmark and <b><code>TC-01 ~ TC-16</code> (16/16 ALL PASS)</b></sub>
+</p>
+
+| Test ID | Tier | Scenario & Stimulus | Verified Hardware-in-Loop Assertions |
+| --- | --- | --- | --- |
+| **TC-01** | Tier 1 | Single upward trip & door cycle (1F → 3F) | `PREPARE_RUN → RUN_HIGH → RUN_LOW @5600 mm → LEVEL_STOP @6000±10 mm`; only 3F hall/car doors open `450 mm` ✅ |
+| **TC-02** | Tier 1 | Upward same-direction collective intercept (`CarCall[5]` + `HallUp[3]`) | Exact stop sequence `[3, 5]`; clears 3F HallUp before continuing to 5F ✅ |
+| **TC-03** | Tier 1 | Upward bypass opposite call & peak reversal (`CarCall[5]` + `HallDown[3]`) | Bypasses 3F going UP; reverses `DOWN` after 5F to serve & clear `HallDown[3]` ✅ |
+| **TC-04** | Tier 1 | Downward collective & bottom clear (`HallDown[4]` + `CarCall[2]` + `HallUp[1]`) | Maintains `DOWN` serving `4F → 2F → 1F` and clears `HallUp[1]` at 1F ✅ |
+| **TC-05** | Tier 1 | Dynamic mid-flight stoppable insertion (`HallUp[3]` at `2000 mm`) | Remaining distance `4000 mm >= 400 mm`; dynamically intercepts 3F then 5F ✅ |
+| **TC-06** | Tier 1 | Dynamic too-close call skipped then served (`HallUp[3]` at `5750 mm`) | Distance `250 mm < 400 mm`; skips without harsh brake, serves 5F then returns to 3F ✅ |
+| **TC-07** | Tier 1 | Mid-closing reopen via `DoorOpenBtn` | Immediately reverses `DOOR_CLOSING → DOOR_OPENING` to `450 mm` and resets `3.0 s` hold ✅ |
+| **TC-08** | Tier 1 | Continuous 5 hard safety interlocks stress test | Zero violations across hundreds of samples (no traction if door open; no door open in motion; exclusive directions) ✅ |
+| **TC-09** | Tier 1 | Counterweight & sheave kinematic consistency | Continuous invariant `CwtPos = 12000 - CarPos` and exact `Ø600` sheave angle modulo `360°` ✅ |
+| **TC-10** | Tier 1 | Mid-flight `SimReset` recovery to 1F | Clears all call lamps and resets car cleanly to `1F (0 mm)`, closed `2 mm`, `IDLE` ✅ |
+| **TC-11** | Tier 2 | **Light curtain reopen & hold** (`DoorSafetyEdge`) | Reopens during closing, inhibits `DoorCloseBtn` while obstructed, resumes cleanly when cleared ✅ |
+| **TC-12** | Tier 2 | **Overload alarm & departure block** (`Overload`) | Holds doors open, activates `AlarmBuzzer`, blocks brake release; departs to 4F once cleared ✅ |
+| **TC-13** | Tier 2 | **Mid-flight Fire Recall safe reversal** (`FireRecall`) | Clears normal calls, enters `StateCode=95`, performs `200 ms` brake stop before descending express to 1F open ✅ |
+| **TC-14** | Tier 2 | **E-Stop latch, buzzer & manual reset** (`EmergencyStop` + `FaultReset`) | Latches `StateCode=99` cutting all actuators; remains latched after release until `FaultReset` rising edge ✅ |
+| **TC-15** | Tier 2 | **Upper/Lower overtravel limits** (`+12200 mm` / `-200 mm` ext injection) | `UpperLimit`/`LowerLimit` latch `FAULT_ESTOP (99)` + buzzer; recovers via safe pos + `FaultReset` ✅ |
+| **TC-16** | Tier 2 | **Inspection mode auto-inhibit & exclusive low-speed jog** | Enters `StateCode=90` ignoring calls; `200 mm/s` Up/Down jog, stops immediately if both pressed simultaneously ✅ |
 
 ---
 

@@ -33,7 +33,7 @@
 
 | 工程维度 | 实机验收指标 | 交付与证据 |
 | --- | --- | --- |
-| **PLC 控制与安全逻辑** | TIA Portal V21.1 原生编译 **`0 Error / 0 Warning`**；`S7-PLCSIM Advanced V9.0` 通过 **`TC-01 ~ TC-16` 16/16** 全集选+五项工业安全验收，`DB100`（84 B）读写 RTT **`0.26 ms`**（`0/20` 丢包） | [`plc/src/`](./plc/src/) · [`FiveFloorElevator_S7_1500.zap21`](./plc/archive/FiveFloorElevator_S7_1500.zap21) |
+| **PLC 控制与安全逻辑** | **`1,410 行`** 模块化 S7-1500 `SCL`（8 份源码 / 12 个 TIA 块），TIA Portal V21.1 原生编译 **`0 Error / 0 Warning`**；`S7-PLCSIM Advanced V9.0` 通过 **`TC-01 ~ TC-16` 16/16** 全集选+五项安全验收，`DB100`（84 B）RTT **`0.26 ms`**（`0/20` 丢包） | [`plc/src/`](./plc/src/) · [`FiveFloorElevator_S7_1500.zap21`](./plc/archive/FiveFloorElevator_S7_1500.zap21) |
 | **1:1 参数化三维装配** | SOLIDWORKS 2026 **13 零件 / 21 实例**顶层扁平装配体，1F/3F/5F 世界坐标 100% 对齐、**全装配 `0` 干涉**；50 步含动态钢丝绳 `EditRebuild3` 均值 **`126.51 ms`（`7.90 FPS`）** | [`cad/assemblies/`](./cad/assemblies/) · [`cad/scripts/`](./cad/scripts/) |
 | **L2 实时联合仿真与 HMI** | `S7-PLCSIM Advanced ↔ SOLIDWORKS 2026 COM` 真机闭环 **`L2-01 ~ L2-06` 6/6 通过**；11 处 3D 世界坐标最大误差 **`0.005 mm`**，含绳闭环 **`4.28 FPS`**，硬安全互锁 **`0` 违规** | [`bridge/`](./bridge/README.md) · [`Phase 2 验收报告`](./docs/eval/phase2-l2-cosim-report.md) |
 | **结构静力学 FEA 与优化** | SOLIDWORKS Simulation **3 件 × 5 工况全通过**（反力平衡误差 `<= 0.0102%`，粗/细网格收敛 `0.54%–3.80%`）；曳引底座加筋优化后应力 **`-69.1%`**、挠度 **`-94.4%`**、`FOS` **`2.17 → 7.01`** | [`cad/fea/`](./cad/fea/README.md) · [`Phase 3A FEA 报告`](./docs/eval/phase3a-fea-report.md) |
@@ -56,16 +56,239 @@
 
 ## 工程成果与实机截图展示
 
-### 1. 西门子 S7-1500 PLC 控制系统（TIA Portal V21.1 + S7-PLCSIM Advanced V9.0）
+### 1. 西门子 S7-1500 PLC 控制系统深度实现（TIA Portal V21.1 · 1,410 行模块化 SCL + S7-PLCSIM Advanced V9.0）
 
-- **模块化 SCL 架构**：`Main (OB1)` 按 `FB_VirtualShaft → FB_CallQueue → FB_Dispatcher → FB_ElevatorFSM` 顺序调度，由 `Cyclic_100ms (OB30)` 提供确定性 `100 ms` 仿真节拍；所有内外交互汇聚于非优化标准布局数据块 **`ElevatorIO_DB (DB100, 84 B)`**，单次 S7 读包即可获取全量遥测与执行器状态。
-- **全集选 + 五项工业安全**：覆盖顺向截梯、顶底换向、动态可停插梯、光幕门防夹重开（`TC-11`）、超载报警保持（`TC-12`）、行驶中消防迫降直驶 1F（`TC-13`）、急停/上下越程锁存 `FAULT_ESTOP (99)` + 人工复位（`TC-14/15`）及轿顶检修低速点动（`TC-16`），5 条硬安全互锁全程 `0` 违规。
+本项目 PLC 侧严格按照工业自动化工程规范从零设计，以 **`CPU 1511-1 PN` (`6ES7 511-1AK01-0AB0/V2.5`)** 为目标控制器，共编写 **8 份纯文本源码 / 12 个 TIA Portal 程序与数据块（含 4 个 FB 背景数据块）、合计 `1,410 行` 结构化 `SCL` / `DB` 代码**，在 TIA Portal V21.1 中实现原生编译 **`0 Error / 0 Warning`** 并在 **`S7-PLCSIM Advanced V9.0`** 虚拟以太网（`192.168.0.1`）下通过全部 **16 项自动化在环验收（`TC-01 ~ TC-16`）**。
+
+#### 1.1 模块化扫描周期流水线与程序块清单（`OB30` 确定性节拍 + `OB1` 8 步调度）
+
+为避免宿主机仿真扫描周期抖动影响运动学积分精度，采用 **`Cyclic_100ms (OB30)` 独立循环中断** 产出确定性 `100 ms` 节拍，`Main (OB1)` 按严格数据依赖顺序串联 4 个解耦功能块并维护存活心跳：
+
+```mermaid
+flowchart LR
+    OB30["Cyclic_100ms (OB30)<br/>确定性 100 ms 中断节拍"] -->|"Tick100msCount"| OB1["Main (OB1) 主循环<br/>节拍差值限幅 &amp; 边沿提取"]
+    OB1 -->|"1. 运动学推进 / 传感切换"| VS["FB_VirtualShaft (FB4 · 194 行)<br/>1:1 井道积分 / 外部传感注入"]
+    VS -->|"2. 故障/检修/消防清呼门控"| CQ["FB_CallQueue (FB1 · 122 行)<br/>5 层内外呼锁存 / 定向消号"]
+    CQ -->|"3. 活动登记队列"| DISP["FB_Dispatcher (FB2 · 203 行)<br/>全集选调度 / 400 mm 动态插梯"]
+    DISP -->|"4. 方向 &amp; 目标楼层"| FSM["FB_ElevatorFSM (FB3 · 600 行)<br/>11 态状态机 / 7 级仲裁 / 5 条硬互锁"]
+    FSM -->|"5. 执行器输出 &amp; Heartbeat+1"| DB100["ElevatorIO_DB (DB100 · 84 B)<br/>Standard 非优化共享区"]
+```
+
+| 源码文件 | TIA 块 / 实例 DB | 访问模式 | 行数 | 核心控制职责与工程要点 |
+| --- | --- | --- | --- | --- |
+| [`Cyclic_100ms.scl`](./plc/src/Cyclic_100ms.scl) | `Cyclic_100ms [OB30]` | Optimized | `9` | `100 ms` 循环中断节拍器，屏蔽 CPU 扫描速率波动，保证运动时间基准一致 |
+| [`Main.scl`](./plc/src/Main.scl) | `Main [OB1]` | Optimized | `181` | 8 步主扫描编排：首扫对齐、`SimReset`/`FaultReset` 上升沿提取、`[0.5, 3.0]` 倍速限幅、安全态清呼屏蔽与 `Heartbeat` 递增 |
+| [`FB_CallQueue.scl`](./plc/src/FB_CallQueue.scl) | `FB_CallQueue [FB1]` / `DB1` | Optimized | `122` | 5 层内呼/上下外呼上升沿锁存、边界防护（恒屏蔽 `HallUp[5]` 与 `HallDown[1]`）、本层再呼直开门脉冲与停层定向消号 |
+| [`FB_Dispatcher.scl`](./plc/src/FB_Dispatcher.scl) | `FB_Dispatcher [FB2]` / `DB3` | Optimized | `203` | **全集选（Full Collective）调度器**：单遍 O(5) 扫描实现顺向截梯、顶底换向（先顶层最高 `HallDown` 再顺接）、`>= 400 mm` 减速距动态插梯与 `LockTarget` 防漏停 |
+| [`FB_ElevatorFSM.scl`](./plc/src/FB_ElevatorFSM.scl) | `FB_ElevatorFSM [FB3]` / `DB4` | Optimized | `600` | **11 态主状态机 + 7 级安全仲裁**：含消防迫降 7 子态防电机瞬时反转、200 ms 抱闸建立/锁止延时、门防夹/超载/越程/检修完整闭环与末段 5 条无条件硬互锁 |
+| [`FB_VirtualShaft.scl`](./plc/src/FB_VirtualShaft.scl) | `FB_VirtualShaft [FB4]` / `DB5` | Optimized | `194` | 内建 1:1 虚拟井道运动学（高速 `1000 mm/s`、平层 `200 mm/s`、门速 `300 mm/s`、防过冲捕获）及 `UseExternalSensor` 外部传感器故障注入切换 |
+| [`ElevatorIO_DB.db`](./plc/src/ElevatorIO_DB.db) | `ElevatorIO_DB [DB100]` | **Standard (非优化)** | `80` | 唯一对外机电共享数据块（固定 `84 B` 偏移），双通 OPC UA 符号读写与 `python-snap7` S7 PUT/GET 单包原子快照 |
+| [`ElevatorRuntime_DB.db`](./plc/src/ElevatorRuntime_DB.db) | `ElevatorRuntime_DB [DB2]` | Optimized | `21` | `OB30 → OB1` 节拍同步状态、复位上升沿历史缓存与 FSM 消号脉冲内部中转 |
 
 <p align="center">
   <img src="./docs/assets/tia_portal_s7_1500.png" alt="TIA Portal V21.1 S7-1500 项目树、FB_ElevatorFSM SCL 源码与 0 Error 编译通过实拍" width="96%" />
   <br />
-  <sub><b>TIA Portal V21.1 实机界面</b>：左侧 <code>PLC_1 [CPU 1511-1 PN]</code> 12 个程序/数据块结构清晰，中部展示 <code>FB_ElevatorFSM [FB3]</code> SCL 状态机代码，底部编译栏实测 <code>编译完成 (错误: 0; 警告: 0)</code></sub>
+  <sub><b>TIA Portal V21.1 实机界面（程序块与编译闭环）</b>：左侧 <code>PLC_1 [CPU 1511-1 PN]</code> 12 个程序/数据块结构清晰，中部展示 <code>FB_ElevatorFSM [FB3]</code> SCL 源码，底部原生编译实测 <code>编译完成 (错误: 0; 警告: 0)</code></sub>
 </p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/tia_portal_db100_offset.png" alt="TIA Portal ElevatorIO_DB DB100 非优化绝对偏移表实拍" width="100%" /><br />
+      <sub><b>DB100 非优化内存布局实拍</b>：精确可见 <code>Cmd (0.0)</code> / <code>SimSensor (14.0)</code> / <code>Actuator (26.0)</code> / <code>Telemetry (36.0)</code> 偏移与全项 HMI/OPC UA 可访问勾选</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/tia_portal_hw_config.png" alt="TIA Portal CPU 1511-1 PN 设备组态与 PROFINET 以太网地址实拍" width="100%" /><br />
+      <sub><b>S7-1500 硬件组态与网络实拍</b>：<code>导轨_0</code> Slot 1 <code>CPU 1511-1 PN</code> 设备视图与 <code>PROFINET 接口 [X1]</code> IPv4 <code>192.168.0.1 / 255.255.255.0</code></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+#### 1.2 11 态电梯主状态机、7 级安全仲裁与 5 条无条件硬互锁
+
+控制核心按电梯真实工艺划分 **8 个常规运行态（`StateCode 0..70`）+ 3 个 Tier 2 工业安全专态（`90 / 95 / 99`）**，并在 `FB_ElevatorFSM` 内执行严格 **7 级安全优先级仲裁**：
+
+> **安全优先级链**：`SimReset` > `FAULT_ESTOP (99)`（急停 / 上下越程锁存） > `INSPECTION (90)`（轿顶检修低速点动） > `FIRE_RECALL (95)`（消防迫降直驶 1F） > 平层 `Overload`（超载开门保持+蜂鸣） > `DoorSafetyEdge`（光幕防夹重开） > **自动全集选调度**
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE : 上电/SimReset (1F, 门闭)
+    IDLE --> DOOR_OPENING : 当前层呼梯 / 手动开门
+    IDLE --> PREPARE_RUN : 有异层目标且门全闭
+    IDLE --> DOOR_CLOSING : 有异层目标但门未闭
+
+    DOOR_OPENING --> DOOR_HOLD : DoorOpenedLimit (>=445mm)
+    DOOR_HOLD --> DOOR_CLOSING : 保持3.0s到期 / 手动关门
+    DOOR_HOLD --> DOOR_HOLD : 本层再呼 / 开门键 / 光幕 / 超载
+
+    DOOR_CLOSING --> DOOR_OPENING : 开门键 / 本层同向呼 / DoorSafetyEdge / Overload
+    DOOR_CLOSING --> IDLE : DoorClosedLimit 且无目标
+    DOOR_CLOSING --> PREPARE_RUN : DoorClosedLimit 且有目标且非超载
+
+    PREPARE_RUN --> RUN_HIGH : 200ms松闸后 距目标 > 400mm
+    PREPARE_RUN --> RUN_LOW : 200ms松闸后 距目标 <= 400mm
+    RUN_HIGH --> RUN_LOW : 距动态目标 <= 400mm (锁定目标防漏停)
+    RUN_LOW --> LEVEL_STOP : |CarPos - TargetPos| <= 10mm
+    LEVEL_STOP --> DOOR_OPENING : 200ms抱闸停稳并定向消号
+
+    state "Tier 2 工业安全专态（随时抢占常规运行）" as T2 {
+        FAULT_ESTOP : 99 急停/上下越程锁存 — 全输出切断+蜂鸣，须人工 FaultReset 上升沿复位
+        INSPECTION : 90 检修模式 — 屏蔽自动集选，仅响应 200mm/s 互斥点动
+        FIRE_RECALL : 95 消防迫降 — 7子态先落闸停稳再换向直驶 1F 开门待命
+    }
+```
+
+- **工业级控制细节亮点**：
+  1. **消防迫降防电机瞬时反转（7 子态状态机）**：电梯正在高速上行时触发 `FireRecall`，绝不在单扫描周期内直接切 `MotorDown`，而是先进入 `FIRE_STOP_STABILIZE (200 ms)` 切断曳引落抱闸停稳，再经关门确认与 `200 ms` 松闸建矩后直驶 `1F (0.0 mm)` 开门待命。
+  2. **全集选 `400 mm` 减速距动态插梯与切档锁目标**：高速行驶中顺向新呼梯若剩余距离 `>= 400 mm` 则立即动态插入拦截，若 `< 400 mm` 则不急刹跳过待返程服务；进入 `RUN_LOW (30)` 后置位 `LockTarget` 彻底杜绝切档漏停。
+  3. **末段兜底 5 条无条件安全硬互锁**：在 `FB_ElevatorFSM` 输出发布前独立执行最后一道安全屏障——① 上下行互斥；② `[0.0, 12000.0] mm` 软限位；③ 门未全闭禁松闸动车；④ 开关门指令互斥；⑤ 曳引动作/松闸/非平层区禁开门。
+
+<details>
+<summary>展开查看核心 SCL 源码片段 ①：<code>FB_ElevatorFSM.scl</code> 末段 5 条无条件安全硬互锁（L540–L578）</summary>
+
+```iecst
+// =========================================================================
+// Mandatory Hard Safety Interlocks (specs/state-machine.md Section 3)
+// =========================================================================
+// 1. MotorUp & MotorDown strict mutual exclusion
+IF #cmdMotorUp AND #cmdMotorDown THEN
+    #cmdMotorUp := FALSE;
+    #cmdMotorDown := FALSE;
+    #cmdSpeedHigh := FALSE;
+    #cmdSpeedLow := FALSE;
+    #cmdBrakeRelease := FALSE;
+END_IF;
+
+// 2. Travel soft limits [0.0, 12000.0] mm
+IF #CarPos_mm <= #TRAVEL_MIN_MM THEN
+    #cmdMotorDown := FALSE;
+END_IF;
+IF #CarPos_mm >= #TRAVEL_MAX_MM THEN
+    #cmdMotorUp := FALSE;
+END_IF;
+
+// 3. Door-closed interlock: never release brake or drive traction unless door is closed
+IF NOT #DoorClosedLimit THEN
+    #cmdMotorUp := FALSE;
+    #cmdMotorDown := FALSE;
+    #cmdSpeedHigh := FALSE;
+    #cmdSpeedLow := FALSE;
+    #cmdBrakeRelease := FALSE;
+END_IF;
+
+// 4. DoorOpenCmd & DoorCloseCmd strict mutual exclusion
+IF #cmdDoorOpen AND #cmdDoorClose THEN
+    #cmdDoorClose := FALSE;
+END_IF;
+
+// 5. Never open door while moving, brake released, or outside leveling zone
+IF #cmdMotorUp OR #cmdMotorDown OR #cmdBrakeRelease OR (NOT #AtLevel) THEN
+    #cmdDoorOpen := FALSE;
+END_IF;
+```
+</details>
+
+<details>
+<summary>展开查看核心 SCL 源码片段 ②：<code>FB_Dispatcher.scl</code> 全集选 400 mm 减速距动态插梯与防切档漏停算法（L89–L152）</summary>
+
+```iecst
+#floorPos := INT_TO_REAL(#i - 1) * #FLOOR_HEIGHT_MM;
+
+// Upward/Downward stoppable check (already-committed target stays eligible until passed)
+IF NOT #IsMoving THEN
+    #canStopUp := #i > #CurrentFloor;
+    #canStopDown := #i < #CurrentFloor;
+ELSE
+    IF (#CurrentDirection = 1) AND (#i = #CurrentTargetFloor) AND (#floorPos >= (#CarPos_mm - #LEVEL_TOL_MM)) THEN
+        #canStopUp := TRUE;
+    ELSE
+        #canStopUp := (#floorPos - #CarPos_mm) >= #DECEL_DIST_MM;  // >= 400.0 mm
+    END_IF;
+
+    IF (#CurrentDirection = -1) AND (#i = #CurrentTargetFloor) AND (#floorPos <= (#CarPos_mm + #LEVEL_TOL_MM)) THEN
+        #canStopDown := TRUE;
+    ELSE
+        #canStopDown := (#CarPos_mm - #floorPos) >= #DECEL_DIST_MM;
+    END_IF;
+END_IF;
+
+// Upward Pass 1: lowest stoppable CarCall or HallUp; Pass 2: highest stoppable HallDown
+IF #canStopUp AND (#CarCall[#i] OR #HallUp[#i]) AND (#upPrimary = 0) THEN
+    #upPrimary := #i;
+END_IF;
+IF #canStopUp AND #HallDown[#i] THEN
+    #upFallback := #i;
+END_IF;
+
+// Target locked during RUN_LOW / LEVEL_STOP to prevent floor skip on deceleration handoff
+IF #LockTarget THEN
+    #outDir := #CurrentDirection;
+    #outTarget := #CurrentTargetFloor;
+ELSIF #CurrentDirection = 1 THEN
+    IF #upTarget <> 0 THEN
+        #outDir := 1;
+        #outTarget := #upTarget;
+    END_IF;
+END_IF;
+```
+</details>
+
+---
+
+#### 1.3 `ElevatorIO_DB (DB100, 84 B)` 非优化通信布局与零破坏性字节对齐升级
+
+为了让外部上位机既能走 **OPC UA 符号访问**、又能走 **`python-snap7` S7 PUT/GET 单包 `84 B` 原子快照读写（实测 `0.26 ms`）**，`ElevatorIO_DB` 显式采用固定编号 **`DB100`** + **`{ S7_Optimized_Access := 'FALSE' }`** 非优化标准布局；同时在 `v1.0 → v1.1` 补齐 Tier 2 安全信号时，精准复用 S7 结构体原本用于偶数对齐的 **`12.6 / 12.7 / 13.0` 空闲位** 放置 `InspectionUp / InspectionDown / FaultReset`，在不改变下游任何偏移与总长度（恒 `84 B`）的前提下完成零破坏性升级：
+
+| 结构体分区 | 符号路径 | S7 数据类型 | 绝对字节/位偏移 | 长度 | 读写方向与工程用途 |
+| --- | --- | --- | --- | --- | --- |
+| **`Cmd`** (14 B) | `Cmd.CarCall[1..5]` | `Array[1..5] of Bool` | `0.0 .. 0.4` | 2 B 对齐 | 外部写入：1F–5F 轿内选层指令 |
+| `Cmd` | `Cmd.HallUp[1..5]` / `Cmd.HallDown[1..5]` | `Array[1..5] of Bool × 2` | `2.0..2.4` / `4.0..4.4` | 4 B | 外部写入：1F–4F 上呼 / 2F–5F 下呼（边界自动屏蔽） |
+| `Cmd` | `DoorOpenBtn` / `DoorCloseBtn` / `SystemEnable` / `SimReset` | `Bool × 4` | `6.0 .. 6.3` | 2 B 对齐 | 外部写入：手动开关门、自动使能与仿真硬复位回 1F |
+| `Cmd` | `Cmd.SimTimeScale` | `Real` | `8.0` | 4 B | 外部写入：仿真时间倍速（内部限幅 `[0.5, 3.0]`） |
+| `Cmd` | `UseExternalSensor` / `DoorSafetyEdge` / `Overload` / `FireRecall` / `EmergencyStop` / `InspectionMode` | `Bool × 6` | `12.0 .. 12.5` | 6 bits | 外部写入：外传感切换 + 门防夹/超载/消防/急停/检修开关 |
+| `Cmd` | **`InspectionUp` / `InspectionDown` / `FaultReset`** *(v1.1 零破坏扩容)* | `Bool × 3` | **`12.6 / 12.7 / 13.0`** | 复用对齐位 | 外部写入：检修低速上下点动与急停/越程故障人工复位 |
+| **`SimSensor`** (12 B) | `CarPos_mm` / `DoorOpen_mm` / `CurrentFloor` | `Real / Real / Int` | `14.0` / `18.0` / `22.0` | 10 B | 内置 `FB_VirtualShaft` 更新，或外部注入（`UseExternalSensor=TRUE`） |
+| `SimSensor` | `AtLevel` / `DoorClosedLimit` / `DoorOpenedLimit` / `UpperLimit` / `LowerLimit` | `Bool × 5` | `24.0 .. 24.4` | 2 B 对齐 | 平层区（`±10 mm`）、开关门限位及上下越程硬保护（`>=12150` / `<=-150`） |
+| **`Actuator`** (10 B) | `MotorUp` / `MotorDown` / `SpeedHigh` / `SpeedLow` / `BrakeRelease` / `DoorOpenCmd` / `DoorCloseCmd` | `Bool × 7` | `26.0 .. 26.6` | 2 B 对齐 | PLC 输出：经末段 5 条无条件硬互锁校验后的真实执行指令 |
+| `Actuator` | `CarCallLamp[1..5]` / `HallUpLamp[1..5]` / `HallDownLamp[1..5]` / `AlarmBuzzer` | `Bool[5]×3 + Bool` | `28.0` / `30.0` / `32.0` / `34.0` | 8 B | PLC 输出：内部呼梯锁存登记灯与超载/急停蜂鸣器 |
+| **`Telemetry`** (48 B) | `CarPos_mm` / `CwtPos_mm` / `CarDoorOpen_mm` | `Real × 3` | `36.0` / `40.0` / `44.0` | 12 B | 3D 驱动真值：轿厢/对重标高（`12000-CarPos`）与轿门开度 |
+| `Telemetry` | `HallDoorOpen_mm[1..5]` / `SheaveAngle_deg` | `Real[5] + Real` | `48.0..67.0` / `68.0` | 24 B | 3D 驱动真值：5 层厅门独立开度与 `Ø600` 曳引轮实时转角 |
+| `Telemetry` | `CurrentFloor` / `TargetFloor` / `Direction` / `StateCode` / `Heartbeat` | `Int×4 + DInt` | `72.0`..`78.0` / `80.0` | 12 B | HMI 遥测监控、状态机诊断与 `OB1` 扫描存活心跳（总长 `84 B`） |
+
+---
+
+#### 1.4 `S7-PLCSIM Advanced V9.0` 实机在环验收（`TC-01 ~ TC-16` 16/16 ALL PASS）
+
+编写基于 `python-snap7` 的黑盒自动化验收套件 [`plc/scripts/verify_plcsim_tc.py`](./plc/scripts/verify_plcsim_tc.py)，直连 **`S7-PLCSIM Advanced V9.0`（TCP/IP 单适配器，`192.168.0.1`，R0/S1）**，在每次轮询采样中连续执行 5 条硬互锁与运动学不变量断言，完整跑通 20 次 `DB100` 往返延迟压测与全部 16 项工程验收用例：
+
+<p align="center">
+  <img src="./docs/assets/plcsim_adv_tc16_pass.png" alt="S7-PLCSIM Advanced V9.0 绿色 RUN 运行态与 TC-01~TC-16 全部 16 项自动化验收实机同框" width="96%" />
+  <br />
+  <sub><b>S7-PLCSIM Advanced V9.0 实机在环验收同框</b>：左侧 <code>S7-PLCSIM Advanced V9</code> 虚拟 S7-1500（<code>X1: 192.168.0.1</code>）处于绿色 <code>RUN</code> 运行态；右侧实跑 <code>verify_plcsim_tc.py</code> 通过 <code>DB100</code> 20 次往返延迟基准与全部 <b><code>TC-01 ~ TC-16</code> (16/16 ALL PASS)</b></sub>
+</p>
+
+| 用例编号 | 层级 | 测试场景与激励输入 | 实机断言与验证结果 |
+| --- | --- | --- | --- |
+| **TC-01** | Tier 1 | 单程上行平层与自动开关门（1F → 3F） | `PREPARE_RUN → RUN_HIGH → 5600 mm 切 RUN_LOW → 6000±10 mm LEVEL_STOP`；仅 3F 厅/轿门同步开至 `450 mm`，其余 4 层恒 `2 mm` ✅ |
+| **TC-02** | Tier 1 | 上行顺向截梯（1F 同时触发 `CarCall[5]` + `HallUp[3]`） | 停靠序列严格 `[3, 5]`，3F 平层消上呼后自动续行至 5F ✅ |
+| **TC-03** | Tier 1 | 上行跳过逆向厅呼并顶层换向（`CarCall[5]` + `HallDown[3]`） | 上行过 3F **不停靠**，直达 5F 服务完自动换向 `DOWN` 回 3F 停靠消号 ✅ |
+| **TC-04** | Tier 1 | 下行顺向截梯与底层换向（5F 触发 `HallDown[4]` + `CarCall[2]` + `HallUp[1]`） | 全程保持 `DOWN` 依次停靠 `4F → 2F → 1F`，抵 1F 清除 `HallUp[1]` ✅ |
+| **TC-05** | Tier 1 | 动态行驶中插入可停靠顺向呼梯（行至 `2000 mm` 插 `HallUp[3]`） | 距 3F `4000 mm >= 400 mm`，动态切目标先停 3F 再赴 5F ✅ |
+| **TC-06** | Tier 1 | 动态行驶中插入过近不可停呼梯（行至 `5750 mm` 插 `HallUp[3]`） | 距 3F `250 mm < 400 mm`，不急刹跳过，赴 5F 完毕后再返 3F 服务 ✅ |
+| **TC-07** | Tier 1 | 关门中途按开门键重开（3F `DOOR_CLOSING` 按 `DoorOpenBtn`） | 立即中断关门切回 `DOOR_OPENING` 开至 `450 mm` 并重置 `3.0 s` 保持 ✅ |
+| **TC-08** | Tier 1 | 5 条安全硬互锁破坏压力测试（门开强呼梯 / 运行中强按开门） | 全程数百次采样逐帧断言：门未闭绝不松闸动车、运行中绝不开门、上下严格互斥 ✅ |
+| **TC-09** | Tier 1 | 对重与曳引轮运动学一致性校验（1F ↔ 5F 全行程） | 任意时刻满足 `CwtPos = 12000 - CarPos`（误差 `<=0.5 mm`）与曳引轮角解析一致 ✅ |
+| **TC-10** | Tier 1 | 行驶中仿真硬复位回 1F（4F 途中触发 `SimReset`） | 清空全部登记灯，瞬时复位至 `1F (0 mm)`、门闭合 `2 mm`、`IDLE (0)` ✅ |
+| **TC-11** | Tier 2 | **门防夹光幕重开与保持**（关门中置 `DoorSafetyEdge=TRUE` 并按关门键） | 立即重开至 `450 mm`，保持期间屏蔽关门指令；撤除后自动关门归 `IDLE` ✅ |
+| **TC-12** | Tier 2 | **超载报警保持与禁启车**（平层置 `Overload=TRUE` 同时呼 4F） | 强制保持开门、`AlarmBuzzer=TRUE`、禁关门与松闸；撤除后灭报警并赴 4F ✅ |
+| **TC-13** | Tier 2 | **行驶中消防迫降安全换向**（上行过 `4500 mm` 置 `FireRecall=TRUE`） | 清常规呼梯、切入 `StateCode=95` 经 `200 ms` 落闸停稳再下行直驶 1F 开门待命 ✅ |
+| **TC-14** | Tier 2 | **急停锁止、报警与人工复位**（高速运行中拍 `EmergencyStop`） | 立即锁存 `StateCode=99`、全执行器归 `FALSE`、蜂鸣报警；释放急停仍锁止，须 `FaultReset` 上升沿归 `IDLE` ✅ |
+| **TC-15** | Tier 2 | **上/下越程极限保护**（切外传感注入 `+12200 mm` 与 `-200 mm`） | 分别触发 `UpperLimit` / `LowerLimit` 立即锁存 `FAULT_ESTOP (99)`，恢复安全区并 `FaultReset` 退出 ✅ |
+| **TC-16** | Tier 2 | **轿顶检修屏蔽自动与互斥低速点动**（切 `InspectionMode=TRUE`） | 进入 `StateCode=90` 忽略 `CarCall[5]`；`InspectionUp/Down` 仅 `200 mm/s` 点动，双按同时按下立即互斥停机 ✅ |
+
+> 完整 8 份纯文本源码与归档详见 [`plc/src/`](./plc/src/)、[`plc/archive/FiveFloorElevator_S7_1500.zap21`](./plc/archive/FiveFloorElevator_S7_1500.zap21) 及 [`plc/README.md`](./plc/README.md)。
 
 ---
 

@@ -33,8 +33,8 @@
   - 构建 3 个单实体核心受力件（`FEA_TractionBedframe`、`FEA_CarSling`、`FEA_SafetyGearBody`）与全自动 `cosworks` 求解/网格收敛/云图导出脚本，通过全部 **3 件 × 5 工况**实机验收（反力平衡误差 `<= 0.0102%`），产出 14 张应力/位移云图。
   - `FEA_TractionBedframe` 经纵横加筋箱梁优化后 `LC-1B` 应力由 `115.49 → 35.67 MPa`（`-69.1%`）、挠度由 `1.9273 → 0.1086 mm`（`-94.4%`）、`FOS` 由 `2.17 → 7.01`（收敛 `0.54%`）；`FEA_CarSling` 通过圣维南颈部消除边界奇异将收敛偏差由 `19.35%` 降至 `1.62%`/`3.80%`（`FOS 7.25–7.35`）；`FEA_SafetyGearBody` 抗 `2.5g` 夹轨冲击 `152.61 MPa` / `FOS 4.07`（收敛 `2.21%`）。
   - 离线 `pytest` 回归套件覆盖 `DB100`、`TC-01 ~ TC-16`、Web API/看门狗及 Phase 3 力学/打印契约，合计 **`23/23 PASSED`**。
-- **对外展示整理（`docs/assets/`、`README.md`、`README.en.md`）**：
-  - 补齐首屏演示 GIF、Web HMI 高清界面图、TIA Portal V21.1 编译界面实拍、SolidWorks 2026 装配界面实拍与 Web HMI × SolidWorks 同屏 L2 联动实拍，重构中英双语简历级 README。
+- **对外展示与 PLC 深度文档整理（`docs/assets/`、`README.md`、`README.en.md`、`plc/README.md`）**：
+  - 补齐首屏演示 GIF、Web HMI 高清界面图、TIA Portal V21.1 编译/DB100 偏移/CPU 1511-1 PN 硬件组态三连实拍、S7-PLCSIM Advanced V9.0 `TC-01 ~ TC-16` 16/16 实机验收同框图、SolidWorks 2026 装配界面与 Web HMI × SolidWorks 同屏 L2 联动实拍，重构中英双语简历级 README（含 1,410 行 SCL 扫描架构图、11 态状态机与 7 级安全仲裁图、完整 `DB100` 84 B 偏移表与 `TC-01~16` 验收矩阵）。
 
 ### Changed
 - 清除全部 12 处追踪文件中的本机绝对用户路径硬编码（脚本改为相对路径/环境变量回退，文档改为通用占位符），并修正子文档过时描述。
