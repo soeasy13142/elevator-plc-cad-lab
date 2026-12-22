@@ -24,7 +24,7 @@ import sys
 import time
 from typing import Any
 
-_DEFAULT_REPO_ROOT = r"C:\Users\V_qiz\Downloads\elevator-plc-cad-lab"
+_DEFAULT_REPO_ROOT = os.environ.get("ELEVATOR_REPO_ROOT", os.path.abspath(os.getcwd()))
 if "__file__" in globals():
     REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 else:

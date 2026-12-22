@@ -20,7 +20,20 @@ from typing import Any
 import pythoncom
 import win32com.client
 
-OUT_DIR = r"C:\Users\V_qiz\Downloads\elevator-phase0-probes\sw-probe"
+OUT_DIR = os.environ.get(
+    "ELEVATOR_SW_PROBE_DIR",
+    os.path.abspath(
+        os.path.join(
+            os.path.dirname(__file__) if "__file__" in globals() else os.getcwd(),
+            "..",
+            "..",
+            "..",
+            "..",
+            "elevator-phase0-probes",
+            "sw-probe",
+        )
+    ),
+)
 PART_TPL = r"C:\ProgramData\SOLIDWORKS\SOLIDWORKS 2026\templates\gb_part.prtdot"
 ASM_TPL = r"C:\ProgramData\SOLIDWORKS\SOLIDWORKS 2026\templates\gb_assembly.asmdot"
 NULL_DISPATCH = win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)

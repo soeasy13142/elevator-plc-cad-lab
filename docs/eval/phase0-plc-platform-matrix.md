@@ -2,8 +2,8 @@
 
 > 状态：**双平台均已完成首轮实测**（实测日期：2026-12-18）
 > 临时二进制探针路径（仓库外）：
-> - 三菱：`C:\Users\V_qiz\Downloads\elevator-phase0-probes\gxw-probe\`
-> - 西门子：`C:\Users\V_qiz\Downloads\elevator-phase0-probes\tia-probe\`
+> - 三菱：`<WORKSPACE_DIR>\elevator-phase0-probes\gxw-probe\`
+> - 西门子：`<WORKSPACE_DIR>\elevator-phase0-probes\tia-probe\`
 
 ## 1. 实测环境记录
 

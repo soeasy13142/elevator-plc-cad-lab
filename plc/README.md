@@ -5,7 +5,7 @@
 ## 工程概况
 
 - **目标平台**：TIA Portal V21.1 + `S7-1500` `CPU 1511-1 PN`（`OrderNumber:6ES7 511-1AK01-0AB0/V2.5`，默认 PROFINET IP `192.168.0.1`）
-- **仓库外工程目录**：`C:\Users\V_qiz\Downloads\elevator-tia-workspace\FiveFloorElevator_S7_1500\`（解压工程含编译缓存，不入库）
+- **仓库外工程目录**：`<WORKSPACE_DIR>\elevator-tia-workspace\FiveFloorElevator_S7_1500\`（解压工程含编译缓存，不入库；可通过 `plc/archive/FiveFloorElevator_S7_1500.zap21` 一键恢复）
 - **编译状态**：TIA Portal 原生 `compile_check(plcName="PLC_1")` 实测 **`overallState: Success`、`0 Error / 0 Warning`**
 - **在线仿真验收（2026-12-21，`S7-PLCSIM Advanced V9.0` + `python-snap7`）**：
   - `DB100`（`v1.1.0`，保持 `84 B` 零破坏性兼容）20 次外部往返读写基准：均值 **`0.26 ms`**（中位 `0.22 ms`、P95 `0.42 ms`、最大 `0.48 ms`、丢包 **`0/20`**）；

@@ -33,7 +33,7 @@
 - `scripts/`：
   - `build_elevator_assembly.py`：解析 `specs/dimensions.yaml` 端到端构建全部 13 个零件与 21 实例装配体（支持 `--assemble-only` 逐件低内存装配）
   - `verify_and_bench_elevator.py`：执行 1F/3F/5F 世界包围盒断言、全装配零干涉检查、含绳/无绳 50 步 COM 压测与 `.glb` 导出核验
-  - `render_and_demo_elevator.py`：导出 4 张多角度高清图、验证 `cmotionsw.dll` Motion 算例并录屏编码 H.264 MP4
+  - `render_and_demo_elevator.py`：导出 6 张多角度高清图、验证 `cmotionsw.dll` Motion 算例并录屏编码 H.264 MP4
 
 ## 运行方式（关闭 TIA Portal 并确保 SOLIDWORKS 2026 可用）
 
@@ -44,7 +44,7 @@
 # 2. 执行 1F/3F/5F 坐标断言、零干涉核验、含绳/无绳 50 步 COM 压测与 .glb 导出检查
 .venv\Scripts\python.exe cad\scripts\verify_and_bench_elevator.py
 
-# 3. 导出 4 张多角度高清截图、核验 Motion 算例并生成 1F->3F->5F->1F 演示 MP4
+# 3. 导出 6 张多角度高清截图、核验 Motion 算例并生成 1F->3F->5F->1F 演示 MP4
 .venv\Scripts\python.exe cad\scripts\render_and_demo_elevator.py
 ```
 

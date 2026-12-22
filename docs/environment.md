@@ -7,9 +7,9 @@
 本项目涉及工业级桌面软件的本地 COM / Openness / 仿真交互，运行环境要求：
 
 - **操作系统**：Windows 10 / 11 x64，桌面保持解锁且前台无阻塞性模态弹窗；同一时间仅操作一个工业桌面 IDE 实例。
-- **CAD 侧（已锁定，详见 `ADR-0003`）**：`SOLIDWORKS 2026 SP05.4`（显式使用中文国标模板 `gb_part.prtdot` / `gb_assembly.asmdot`，含基础装配体与 Motion 运动算例能力；L3 阶段可选 SolidWorks Simulation）。
+- **CAD 侧（已锁定，详见 `ADR-0003`、`ADR-0004`）**：`SOLIDWORKS 2026 SP05.4`（显式使用中文国标模板 `gb_part.prtdot` / `gb_assembly.asmdot`，包含装配体、SolidWorks Motion 运动算例与 SolidWorks Simulation 静力学 FEA 模块）。
 - **PLC 侧（已锁定西门子主线，详见 `ADR-0002`）**：
-  - **主平台（西门子）**：`TIA Portal V21.1` + `TIA Openness PublicAPI V21/V21.1`，目标 CPU 锁定 `S7-1500` `CPU 1511-1 PN V2.5`；L1 在线仿真验收与 L2 联动需补装 **`S7-PLCSIM Advanced V21`**（首选，支持虚拟网卡 OPC UA / S7 / 官方 API）或 **`S7-PLCSIM V21` + `NetToPLCsim`**。
+  - **主平台（西门子）**：`TIA Portal V21.1` + `TIA Openness PublicAPI V21/V21.1`，目标 CPU 锁定 `S7-1500` `CPU 1511-1 PN V2.5`；在线仿真验收与 L2 联动采用 **`S7-PLCSIM Advanced V9.0`**（`PLCSIM Virtual Eth. Adapter`，默认 IP `192.168.0.1`，实测 `DB100` 往返读写均值 `0.26–0.28 ms`；亦兼容 `S7-PLCSIM V21` + `NetToPLCsim`）。
   - **历史对比平台（三菱，仅作只读参考）**：`GX Works2` + `GX Simulator2`（Phase 0 评估后未作为主平台，不修改既有参考仓库）。
 - **Python 虚拟环境与依赖（推荐 CPython 3.11 / 3.12 x64）**：
   - 建议使用 `uv` 基于 **Python 3.11**（与 `solidworks` MCP 运行时保持一致，避免 Python 3.15 等前沿版本缺少 `pywin32` / `python-snap7` 预编译 wheel）创建本地 `.venv`（已被 `.gitignore` 忽略）：
@@ -19,7 +19,7 @@
     ```
   - 依赖涵盖契约解析（`pyyaml`）、SolidWorks COM 驱动（`pywin32`）、L2 西门子运行态通信（`asyncua`、`python-snap7`）与自动化测试（`pytest`）。
 - **仓库外本地工程目录约定**：
-  - TIA Portal 本地解压工程包含海量编译缓存，严禁建在 Git 仓库内；统一存放于仓库外工作目录（默认 `C:\Users\V_qiz\Downloads\elevator-tia-workspace\`），仅将导出的纯文本 `.scl` / `.db` 源码（`plc/src/`）与精简压缩归档 `.zap21`（`plc/archive/`）提交入库。
+  - TIA Portal 本地解压工程包含海量编译缓存，严禁建在 Git 仓库内；统一存放于仓库外工作目录（如 `<WORKSPACE_DIR>\elevator-tia-workspace\`），仅将导出的纯文本 `.scl` / `.db` 源码（`plc/src/`）与精简压缩归档 `.zap21`（`plc/archive/`）提交入库。
 
 ## 2. 外部 MCP Server 接入
 

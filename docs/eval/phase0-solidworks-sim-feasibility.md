@@ -2,7 +2,7 @@
 
 > 状态：**已完成实测**（实测日期：2026-12-18）
 > 复现脚本：[`eval02_build_probe_assembly.py`](./scripts/eval02_build_probe_assembly.py)、[`eval02_sw_com_bench.py`](./scripts/eval02_sw_com_bench.py)
-> 临时二进制探针路径（仓库外）：`C:\Users\V_qiz\Downloads\elevator-phase0-probes\sw-probe\`
+> 临时二进制探针路径（仓库外）：`<WORKSPACE_DIR>\elevator-phase0-probes\sw-probe\`
 
 ## 1. 实测环境记录
 

@@ -30,9 +30,9 @@
 
 | 产物类型 | 存放路径 | 是否入库 |
 | --- | --- | --- |
-| SolidWorks 临时探针零件/装配体/导出网格 | `C:\Users\V_qiz\Downloads\elevator-phase0-probes\sw-probe\` | 否（仓库外） |
-| GX Works2 临时探针工程（`.gxw`） | `C:\Users\V_qiz\Downloads\elevator-phase0-probes\gxw-probe\` | 否（仓库外） |
-| TIA Portal V21.1 临时探针工程 | `C:\Users\V_qiz\Downloads\elevator-phase0-probes\tia-probe\` | 否（仓库外） |
+| SolidWorks 临时探针零件/装配体/导出网格 | `<WORKSPACE_DIR>\elevator-phase0-probes\sw-probe\` | 否（仓库外） |
+| GX Works2 临时探针工程（`.gxw`） | `<WORKSPACE_DIR>\elevator-phase0-probes\gxw-probe\` | 否（仓库外） |
+| TIA Portal V21.1 临时探针工程 | `<WORKSPACE_DIR>\elevator-phase0-probes\tia-probe\` | 否（仓库外） |
 | 可复现评估测试脚本（Python 等） | `docs/eval/scripts/` | **是**（按需沉淀，不提前建 `cad/`、`plc/`、`bridge/`） |
 | 实测报告与决策记录 | `docs/eval/*.md`、`docs/adr/0002-*.md`、`docs/adr/0003-*.md` | **是** |
 
@@ -62,7 +62,7 @@ flowchart LR
 
 #### 探针几何规格（1:1 真实工程比例，单位 `mm`）
 
-所有探针文件输出至 `C:\Users\V_qiz\Downloads\elevator-phase0-probes\sw-probe\`：
+所有探针文件输出至 `<WORKSPACE_DIR>\elevator-phase0-probes\sw-probe\`：
 
 | 零部件文件 | 简化几何与 1:1 尺寸（mm） | 配合与自由度 |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ flowchart LR
 
 #### 同构最小电梯探针规格（目标 CPU：`Q06UDEH`，主语言：`ST`）
 
-在 `C:\Users\V_qiz\Downloads\elevator-phase0-probes\gxw-probe\` 从零新建最小工程，实现最小电梯位姿步进探针：
+在 `<WORKSPACE_DIR>\elevator-phase0-probes\gxw-probe\` 从零新建最小工程，实现最小电梯位姿步进探针：
 - **输入信号**：`Call_3F`（Bool，模拟 3F 呼梯触发）、`Reset_1F`（Bool，回 1F 复位）；
 - **状态与输出**：`CurrentPos_mm`（Int/DInt，初始 `0`，对应 1F；3F 目标 `6000 mm`；触发后按步长递增至目标并置位平层/开门）、`TargetPos_mm`、`Motor_Up`、`Motor_Down`、`Door_Open`。
 
@@ -123,7 +123,7 @@ flowchart LR
 
 #### 同构最小电梯探针规格（目标 CPU：`S7-1500`，推荐 `CPU 1511-1 PN`，主语言：`SCL`）
 
-在 `C:\Users\V_qiz\Downloads\elevator-phase0-probes\tia-probe\` 从零新建最小工程，实现与 Stage 0B **完全同构**的最小电梯探针 FB/DB（`Call_3F`、`Reset_1F`、`CurrentPos_mm`、`TargetPos_mm`、`Motor_Up`、`Motor_Down`、`Door_Open`）。
+在 `<WORKSPACE_DIR>\elevator-phase0-probes\tia-probe\` 从零新建最小工程，实现与 Stage 0B **完全同构**的最小电梯探针 FB/DB（`Call_3F`、`Reset_1F`、`CurrentPos_mm`、`TargetPos_mm`、`Motor_Up`、`Motor_Down`、`Door_Open`）。
 
 #### 7 项维度实测清单
 

@@ -37,5 +37,5 @@ description: >-
 - **Git 资产入库策略（严禁入库解压工程缓存）**：
   - `plc/src/` 入库从 TIA 导出的纯文本 `.scl` / `.db` 源码（便于 GitHub 直接阅读与 diff）；
   - `plc/archive/` 仅入库经 `archive_project(mode="DiscardRestorableDataAndCompressed", saveBeforeArchive=true)` 产出的精简 `.zap21` 归档（约数百 KB）；
-  - 实机本地解压工程统一放在仓库外目录（默认 `C:\Users\V_qiz\Downloads\elevator-tia-workspace\`），严禁建入仓库；操作结束务必调用 `close_project(saveBeforeClose=true)`。
-- **L1/L2 仿真衔接**：在 `S7-PLCSIM Advanced V21`（或 `S7-PLCSIM V21 + NetToPLCsim`）安装就位后，以 `specs/state-machine.md` 的 `TC-01 ~ TC-10` 执行仿真验收并补齐 `Eval-01` 20 次读写采样数据。
+  - 实机本地解压工程统一放在仓库外目录（如 `<WORKSPACE_DIR>\elevator-tia-workspace\`），严禁建入仓库；操作结束务必调用 `close_project(saveBeforeClose=true)`。
+- **L1/L2 仿真衔接**：在 `S7-PLCSIM Advanced V9.0`（`PLCSIM Virtual Eth. Adapter`，`192.168.0.1`）下使用 `plc/scripts/verify_plcsim_tc.py` 执行 `TC-01 ~ TC-16` 全量在环验收与 `DB100` 读写延迟采样。
