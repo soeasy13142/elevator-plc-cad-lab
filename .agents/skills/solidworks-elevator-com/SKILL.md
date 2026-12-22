@@ -57,3 +57,12 @@ description: >-
 - **零件校验**：每个 `.SLDPRT` 保存前须检查 `len(model.GetBodies2(0, True)) >= 1` 并核对包围盒尺寸与 `specs/dimensions.yaml` 误差 `<= 0.1 mm`。
 - **装配体校验**：在 `1F 关门`、`3F 开门`、`5F 全开` 等关键位姿调用 `InterferenceDetectionManager` 确认 **0 干涉**。
 - **L2 驱动性能门控**：实时刷新使用 `EditRebuild3`（快于 `ForceRebuild3` 约 33%）；完整五层装配体需在 50 步压测中守住单步均值 `<= 500 ms`（`>= 2 FPS`），否则按 `ADR-0003` 启用原生 `.glb` / 分件 `.STL` 轻量化 3D 视图退路。
+
+## 4. SolidWorks 2026 Simulation (`cosworks`) COM 实战避坑红线（Phase 3A 实测沉淀）
+
+1. **禁止重复调用 `LoadAddIn(cosworks.dll)`**：插件已加载时再次调用会返回 `-1` 并破坏句柄，导致后续 `GetAddInObject("SldWorks.Simulation")` 返回 `None`。务必先 `sw.GetAddInObject("SldWorks.Simulation")`，仅在返回 `None` 时调用 `sw.LoadAddIn(cosworks_dll)`。
+2. **`cosworks` 晚绑定无 `ITypeInfo`，属性读取须强制 `DISPATCH_PROPERTYGET`**：`CosmosWorks`、`ActiveDoc`、`StudyManager`、`LoadsAndRestraintsManager`、`Mesh`、`Results`、`NodeCount`、`ElementCount` 等属性直接走 `getattr(...)()` 会报 `找不到成员`，须用 `_oleobj_.Invoke(dispid, 0, DISPATCH_PROPERTYGET/PUT/METHOD, True, ...)` 封装 `cw_get`/`cw_set`/`cw_call`。
+3. **`AddRestraint` / `AddForce` 严格的 VARIANT 类型**：`DispArray` 面数组必须为 `VARIANT(VT_ARRAY | VT_VARIANT, faces)`（传 `VT_ARRAY | VT_DISPATCH` 会触发 `RPC_E_SERVERFAULT`）；空 `RefGeom`/`DispPlane` 必须为 `VARIANT(VT_DISPATCH, None)`（传 Python `None` 报类型不匹配）。
+4. **`GetReactionForcesAndMomentsWithSelections` 须逐面单选累加**：单次传入 `>= 2` 个面会触发 `cosworks.dll` 进程崩溃（`RPC_S_CALL_FAILED`）；循环逐面传入 `[face_i]` 并累加 `(Fx, Fy, Fz)` 既零崩溃又比遍历全节点 `GetReactionForcesAndMoments` 快 100 倍以上。
+5. **粗/细网格收敛防算例串读**：创建新算例后须显式设 `cw_set(smgr, "ActiveStudy", idx)`，并在建细网格算例前删除临时粗网格算例，同时断言 `fine_nodes > coarse_nodes`。
+6. **FEA 几何无奇异与无零厚度细长面原则**：加强筋与宿主实体须重叠 `>= 5 mm`（禁止圆角边沿 `0.0 mm` 齐平相切引发网格器死循环）；固定约束端若紧贴受弯翼缘，须按圣维南原理加设足够高度的过渡颈部与相切圆角（如 `75 mm` + `R30`），否则网格加密会因 Bogy 边界奇异持续发散。
